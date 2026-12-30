@@ -1,0 +1,122 @@
+openapi: 3.1.0
+info:
+  title: DSG Admin DayZ heartbeat
+  version: 0.1.0-pre.1
+  description: |
+    Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
+    Send one current snapshot per interval. Do not queue missed snapshots.
+    The candidate uses JSON credentials because the documented DayZ REST API only
+    sets Content-Type. Confirm the wire format and fields on a live server before v1.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://admin.example.com
+    description: Replace this placeholder with the operator's HTTPS origin.
+paths:
+  /api/v1/heartbeat:
+    post:
+      operationId: receiveHeartbeat
+      summary: Record the current server snapshot
+      description: |
+        Limit the UTF-8 request body to 8192 bytes. Use distinct JSON field names
+        with exact casing and decimal integers without fractions or exponents.
+        Bind the server to the authenticated credential pair. Only accepted
+        requests change last contact or the saved interval. Never log request
+        bodies or credentials. Return no secrets, player identifiers or commands.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+            examples:
+              local:
+                summary: Disposable mock credentials
+                externalValue: ./examples/heartbeat.json
+      responses:
+        '204':
+          description: Accepted. Empty body.
+        '400':
+          description: Malformed JSON, missing fields, invalid values or unknown fields.
+        '401':
+          description: Unknown, incorrect or revoked credential pair.
+        '413':
+          description: Request exceeds 8192 bytes.
+        '415':
+          description: Expected application/json.
+        '429':
+          description: Rate limited. Back off and send a fresh snapshot later.
+        '503':
+          description: Service unavailable. Back off and send a fresh snapshot later.
+components:
+  schemas:
+    Heartbeat:
+      type: object
+      additionalProperties: false
+      required:
+        - auth
+        - server_name
+        - map
+        - game_version
+        - mod_version
+        - player_count
+        - max_players
+        - uptime_seconds
+        - heartbeat_interval_seconds
+      properties:
+        auth:
+          type: object
+          additionalProperties: false
+          required: [client_id, api_key]
+          properties:
+            client_id:
+              type: string
+              format: uuid
+              pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              minLength: 36
+              maxLength: 36
+              description: Lowercase UUID identifying one server.
+            api_key:
+              type: string
+              writeOnly: true
+              minLength: 1
+              maxLength: 256
+              pattern: '^[!-~]+$'
+              description: Opaque secret made of visible ASCII characters without spaces.
+        server_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^(?=.*\S)[^\u0000-\u001f\u007f-\u009f]+$'
+          description: Display label. Do not use this value to determine ownership.
+        map:
+          $ref: '#/components/schemas/Label'
+        game_version:
+          $ref: '#/components/schemas/Label'
+        mod_version:
+          $ref: '#/components/schemas/Label'
+        player_count:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Current aggregate count. Must not exceed max_players.
+        max_players:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        uptime_seconds:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        heartbeat_interval_seconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+          default: 15
+          description: Configured cadence, always present even during backoff.
+    Label:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^(?=.*\S)[^\u0000-\u001f\u007f-\u009f]+$'

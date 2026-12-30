@@ -1,0 +1,29 @@
+name: Contract checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Lint OpenAPI and validate examples
+        run: |
+          python3 -m venv .verify
+          .verify/bin/python -m pip install --no-cache-dir -r scripts/requirements.txt
+          .verify/bin/python scripts/validate.py
+      - name: Check receiver and compatibility suite
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
