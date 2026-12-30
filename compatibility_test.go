@@ -2,7 +2,9 @@ package heartbeat
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -52,21 +54,27 @@ func TestCompatibility(t *testing.T) {
 		}
 	}
 
+	runCompatibility(t, origin, id, key)
+}
+
+func runCompatibility(t *testing.T, origin, id, key string) string {
+	t.Helper()
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	run := fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 	withAuth := func(name, secret string) []byte {
 		body := fixture(t, name)
-		if id == MockID && key == MockKey {
-			return body
-		}
 		values := object(body)
 		if values == nil {
 			t.Fatalf("invalid JSON in fixture %s", name)
 		}
-		auth, err := json.Marshal(map[string]string{"client_id": id, "api_key": secret})
-		if err != nil {
-			t.Fatal(err)
+		if _, structured := values["instance_id"]; structured {
+			values["instance_id"] = run
 		}
-		values["auth"] = auth
-		body, err = json.Marshal(values)
+		values["auth"] = fields{"client_id": id, "api_key": secret}
+		body, err := json.Marshal(values)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,6 +86,29 @@ func TestCompatibility(t *testing.T) {
 		incorrect += "2"
 	}
 	wrong := withAuth("bad-key", incorrect)
+	legacy := withAuth("legacy/heartbeat", key)
+	variant := func(edit func(fields)) []byte {
+		data := object(good)
+		if data == nil {
+			t.Fatal("expected a JSON report")
+		}
+		edit(data)
+		body, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	gap := variant(func(f fields) {
+		f["sequence_number"] = 3
+		f["capabilities"] = []string{"reports_status", "example_future"}
+		f["extensions"] = fields{"example_future": fields{"sample": true}}
+	})
+	hybrid := variant(func(f fields) { f["server_name"] = "legacy field" })
+	noStatus := variant(func(f fields) { f["capabilities"] = []string{"example_future"} })
+	duplicate := variant(func(f fields) {
+		f["extensions"] = json.RawMessage(`{"example_future":{"list":[{"k":1,"k":2}]}}`)
+	})
 
 	client := &http.Client{
 		Timeout:       10 * time.Second,
@@ -88,8 +119,19 @@ func TestCompatibility(t *testing.T) {
 		body              []byte
 		want              int
 	}{
+		{"legacy", Path, "application/json", legacy, 200},
+		{"legacy repeat", Path, "application/json", legacy, 200},
+		{"legacy bad key", Path, "application/json", withAuth("legacy/bad-key", incorrect), 401},
+		{"legacy bad interval", Path, "application/json", withAuth("legacy/invalid-interval", key), 400},
 		{"valid", Path, "application/json", good, 200},
 		{"repeat", Path, "application/json", good, 200},
+		{"gap and unknown vocabulary", Path, "application/json", gap, 200},
+		{"repeat gap", Path, "application/json", gap, 200},
+		{"stale", Path, "application/json", good, 200},
+		{"registration as run", Path, "application/json", variant(func(f fields) { f["instance_id"] = id }), 400},
+		{"hybrid", Path, "application/json", hybrid, 400},
+		{"missing reports_status", Path, "application/json", noStatus, 400},
+		{"duplicate in extension", Path, "application/json", duplicate, 400},
 		{"bad key", Path, "application/json", wrong, 401},
 		{"bad interval", Path, "application/json", withAuth("invalid-interval", key), 400},
 		{"malformed", Path, "application/json", []byte("{"), 400},
@@ -121,5 +163,37 @@ func TestCompatibility(t *testing.T) {
 				t.Error("response disclosed a credential")
 			}
 		})
+	}
+	return run
+}
+
+func TestCompatibilityRetainedState(t *testing.T) {
+	m := &Mock{}
+	updates := make(chan history, 32)
+	m.Observe = func(Outcome) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		updates <- m.history
+	}
+	srv := httptest.NewServer(m)
+	defer srv.Close()
+	previous := ""
+	for i := 0; i < 2; i++ {
+		run := runCompatibility(t, srv.URL, MockID, MockKey)
+		if run == previous || len(updates) != 7 {
+			t.Fatal("expected a distinct run and seven acknowledgments")
+		}
+		<-updates // legacy
+		legacy, first, repeat, gap, duplicate, stale := <-updates, <-updates, <-updates, <-updates, <-updates, <-updates
+		if i == 0 && (first.latest.instance != run || first.latest.sequence != 1) {
+			t.Fatal("first report did not establish the initial run")
+		}
+		if i == 1 && (first.latest != legacy.latest || first.lastContact != legacy.lastContact || first.runs[0].instance != previous || first.runs[1].instance != run) {
+			t.Fatal("provisional report replaced the displayed legacy snapshot or lost the previous run")
+		}
+		if first != repeat || gap.latest.instance != run || gap.latest.sequence != 3 || gap != duplicate || gap != stale {
+			t.Fatal("gap failed to advance the snapshot or a replay changed state")
+		}
+		previous = run
 	}
 }

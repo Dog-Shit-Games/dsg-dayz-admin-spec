@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DSG Admin DayZ heartbeat
-  version: 0.1.0-pre.1
+  version: 0.2.0-pre.1
   description: |
     Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
@@ -23,9 +23,14 @@ paths:
       description: |
         Limit the UTF-8 request body to 8192 bytes. Use distinct JSON field names
         with exact casing and decimal integers without fractions or exponents.
-        Bind the server to the authenticated credential pair. Only accepted
-        requests change last contact or the saved interval. Never log request
-        bodies or credentials. Return no secrets, player identifiers or commands.
+        Reject duplicate names everywhere, even inside ignored extension values.
+        Accept exactly one complete shape. Bind ownership to the auth pair.
+        A fresh report replaces the saved snapshot, interval and receipt time.
+        Acknowledge authenticated stale, repeated and provisional reports
+        without refreshing contact. Legacy repeats refresh contact during migration.
+        Confirm a different run with two increasing reports as defined in doc/contract.md.
+        Never log request bodies, credentials or unknown extension data.
+        No response negotiation, player identifiers or commands.
       requestBody:
         required: true
         content:
@@ -34,11 +39,14 @@ paths:
               $ref: '#/components/schemas/Heartbeat'
             examples:
               local:
-                summary: Disposable mock credentials
+                summary: Current report with disposable mock credentials
                 externalValue: ./examples/heartbeat.json
+              legacy:
+                summary: Previous report accepted during migration
+                externalValue: ./examples/legacy/heartbeat.json
       responses:
         '200':
-          description: Accepted. DayZ requires a nonempty response body.
+          description: Acknowledged. Always return the empty JSON object, even for stale reports.
           content:
             application/json:
               schema:
@@ -61,44 +69,91 @@ paths:
 components:
   schemas:
     Heartbeat:
+      description: The current or legacy shape only. The receiver rejects hybrids.
+      oneOf:
+        - $ref: '#/components/schemas/Report'
+        - $ref: '#/components/schemas/LegacyReport'
+    Report:
       type: object
       additionalProperties: false
-      required:
-        - auth
-        - server_name
-        - map
-        - game_version
-        - mod_version
-        - player_count
-        - max_players
-        - uptime_seconds
-        - heartbeat_interval_seconds
+      required: [auth, instance_id, sequence_number, capabilities, agent, server, status]
       properties:
         auth:
+          $ref: '#/components/schemas/Auth'
+        instance_id:
+          type: string
+          format: uuid
+          minLength: 36
+          maxLength: 36
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          description: Public lowercase UUID v4 for this reporter lifetime. Must differ from auth.client_id. Never use for authentication.
+        sequence_number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Start at one per instance. Increment for each attempted POST. Gaps are valid.
+        capabilities:
+          type: array
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+          contains:
+            const: reports_status
+          items:
+            $ref: '#/components/schemas/RegistryName'
+          description: Always include reports_status. Ignore unrecognized capabilities for behavior.
+        agent:
           type: object
           additionalProperties: false
-          required: [client_id, api_key]
+          required: [name, version]
           properties:
-            client_id:
-              type: string
-              format: uuid
-              pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-              minLength: 36
-              maxLength: 36
-              description: Lowercase UUID identifying one server.
-            api_key:
-              type: string
-              writeOnly: true
-              minLength: 1
-              maxLength: 256
-              pattern: '^[!-~]+$'
-              description: Opaque secret made of visible ASCII characters without spaces.
+            name:
+              $ref: '#/components/schemas/Label'
+            version:
+              $ref: '#/components/schemas/Label'
+        server:
+          type: object
+          additionalProperties: false
+          required: [name, game_version, map, max_players]
+          properties:
+            name:
+              $ref: '#/components/schemas/ServerName'
+            game_version:
+              $ref: '#/components/schemas/Label'
+            map:
+              $ref: '#/components/schemas/Label'
+            max_players:
+              $ref: '#/components/schemas/Capacity'
+        status:
+          type: object
+          additionalProperties: false
+          required: [uptime_seconds, player_count, heartbeat_interval_seconds]
+          properties:
+            uptime_seconds:
+              $ref: '#/components/schemas/Uptime'
+            player_count:
+              $ref: '#/components/schemas/Population'
+            heartbeat_interval_seconds:
+              $ref: '#/components/schemas/Interval'
+        extensions:
+          type: object
+          maxProperties: 16
+          propertyNames:
+            $ref: '#/components/schemas/RegistryName'
+          additionalProperties:
+            type: object
+          description: No extensions are registered. Validate names and object values, then discard without storage or logging.
+    LegacyReport:
+      type: object
+      description: Exact 0.1.0-pre.1 shape accepted during migration. Repeats refresh contact.
+      deprecated: true
+      additionalProperties: false
+      required: [auth, server_name, map, game_version, mod_version, player_count, max_players, uptime_seconds, heartbeat_interval_seconds]
+      properties:
+        auth:
+          $ref: '#/components/schemas/Auth'
         server_name:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^(?=.*\S)[^\u0000-\u001f\u007f-\u009f]+$'
-          description: Display label. Do not use this value to determine ownership.
+          $ref: '#/components/schemas/ServerName'
         map:
           $ref: '#/components/schemas/Label'
         game_version:
@@ -106,26 +161,72 @@ components:
         mod_version:
           $ref: '#/components/schemas/Label'
         player_count:
-          type: integer
-          minimum: 0
-          maximum: 10000
-          description: Current aggregate count. Must not exceed max_players.
+          $ref: '#/components/schemas/Population'
         max_players:
-          type: integer
-          minimum: 1
-          maximum: 10000
+          $ref: '#/components/schemas/Capacity'
         uptime_seconds:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
+          $ref: '#/components/schemas/Uptime'
         heartbeat_interval_seconds:
-          type: integer
-          minimum: 5
-          maximum: 3600
-          default: 15
-          description: Configured cadence, always present even during backoff.
+          $ref: '#/components/schemas/Interval'
+    Auth:
+      type: object
+      additionalProperties: false
+      required: [client_id, api_key]
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          minLength: 36
+          maxLength: 36
+          description: Lowercase UUID identifying one server.
+        api_key:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: '^[!-~]+$'
+          not:
+            pattern: '[^!-~]'
+          description: Opaque secret made of visible ASCII characters without spaces.
+    RegistryName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      not:
+        pattern: '[^a-z0-9_]'
+    ServerName:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '\S'
+      not:
+        pattern: '[\u0000-\u001f\u007f-\u009f]'
+      description: Display label. Never use to determine ownership.
     Label:
       type: string
       minLength: 1
       maxLength: 64
-      pattern: '^(?=.*\S)[^\u0000-\u001f\u007f-\u009f]+$'
+      pattern: '\S'
+      not:
+        pattern: '[\u0000-\u001f\u007f-\u009f]'
+    Population:
+      type: integer
+      minimum: 0
+      maximum: 10000
+      description: Aggregate count. Must not exceed max_players in the same report.
+    Capacity:
+      type: integer
+      minimum: 1
+      maximum: 10000
+    Uptime:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
+    Interval:
+      type: integer
+      minimum: 5
+      maximum: 3600
+      default: 15
+      description: Configured cadence, always present even during backoff.

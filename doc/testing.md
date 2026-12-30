@@ -9,7 +9,7 @@ go test -count=1 ./...
 go run ./cmd/mock
 ```
 
-The disposable mock listens on `127.0.0.1:8080`. It accepts only the public example pair, stores no telemetry and prints a sequence number and response status for valid heartbeats. It is a test fixture. Never configure a real server with its credentials.
+The disposable mock listens on `127.0.0.1:8080`. It accepts only the public example pair, keeps one latest snapshot and up to eight run watermarks in memory and prints an attempt count, status and fixed outcome for valid reports. Restarting clears all state. It never logs request bodies, keys or extension contents. It is a test fixture. Never configure a real server with its credentials.
 
 In another terminal run the following from the same directory. On Windows use `curl.exe`.
 
@@ -22,6 +22,8 @@ curl -i -H "Content-Type: application/json" --data-binary @examples/heartbeat.js
 | [heartbeat.json](../examples/heartbeat.json) | 200 with `Content-Type: application/json` and `{}` |
 | [bad-key.json](../examples/bad-key.json) | 401 despite a valid schema |
 | [invalid-interval.json](../examples/invalid-interval.json) | 400 for an interval below five seconds |
+
+The same filenames under [legacy/](../examples/legacy/) exercise the original format and produce the same status codes. Repeating the current fixture acknowledges the duplicate without refreshing contact. Repeating the legacy fixture refreshes contact. Both return the same JSON object.
 
 ## Exercise the mod
 
@@ -47,7 +49,25 @@ Remove-Item Env:DSG_CHECK_URL
 
 For a different backend, use HTTPS with a trusted certificate. Set `DSG_CHECK_ID` and `DSG_CHECK_KEY` through the environment with a disposable pair provisioned by that backend. Never commit it. Clear all three variables after testing. The suite refuses redirects and allows plain HTTP only on numeric loopback addresses with the mock pair.
 
-Use an isolated server record. The suite writes a snapshot twice, then checks rejection of a wrong key, invalid interval, malformed JSON, excessive size, wrong media type and unknown version. Allow eight requests in a burst for the suite. Separately verify that revocation takes effect immediately and rejected requests leave last contact unchanged. Run fault and recovery checks in a controlled environment.
+Use an isolated server record. Each invocation generates one UUID v4 for the structured cases and sends 19 requests, including a rejection case that copies the registration ID into `instance_id`. Use a v4 registration to exercise the cross-field check independently of UUID format. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
+
+HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state with a controlled clock and disposable credentials. The [mock ordering tests](../history_test.go) show the same cases without requiring an administration API.
+
+| Attempt | Expected observation |
+| --- | --- |
+| Run A sends sequence 1 and then 3 | The latest snapshot and receipt time advance on both. |
+| Run A repeats 3 or sends 2 with a changed interval | Acknowledge each. The saved interval, snapshot and receipt time remain unchanged. |
+| Run B starts at 1 while A is online | B is provisional. Keep A and its receipt time. |
+| A sends 4, then B sends 2 | A stays current. B's advance signals a possible shared profile. |
+| A falls silent for three intervals | No timer promotes B. A duplicate B2 still cannot refresh contact. |
+| B sends 3 and then 5 within three B intervals after A expires | B3 starts confirmation. B5 takes over. |
+| Legacy fixture arrives twice | Both refresh contact. B's independent sequence and freshness deadline stay unchanged. |
+| B repeats 5 after the legacy report | Acknowledge without replacing the displayed legacy snapshot. |
+| B sends 6 | B's snapshot becomes current again. |
+
+Run the suite twice without clearing the registration. After each invocation the snapshot must show a distinct structured run at sequence 3. On the second invocation sequence 1 is provisional. Its repeat cannot confirm it. Sequence 3 confirms the switch and neither the repeat nor the lower sequence can refresh its receipt time.
+
+Separately verify immediate revocation and that malformed, unauthorized, throttled and failed requests leave state unchanged. Confirm discarded extension data never appears in logs or storage. Run fault and recovery checks in a controlled environment.
 
 ## Validate the specification
 
@@ -62,4 +82,4 @@ go vet ./...
 go test -count=1 ./...
 ```
 
-The validator checks OpenAPI structure and each JSON example against the request schema. Go tests check wire behavior and constraints such as player count versus capacity. Formatting passes when `gofmt -l .` prints nothing.
+The validator checks OpenAPI structure, the empty acknowledgment, both fixture families, their exact schema branches and selected boundary cases. Go tests check wire behavior and constraints such as player count versus capacity. Formatting passes when `gofmt -l .` prints nothing.

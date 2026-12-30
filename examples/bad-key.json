@@ -3,12 +3,24 @@
     "client_id": "11111111-1111-4111-8111-111111111111",
     "api_key": "intentionally-incorrect-test-key"
   },
-  "server_name": "DSG Chernarus #1",
-  "map": "chernarusplus",
-  "game_version": "1.xx",
-  "mod_version": "0.1.0",
-  "player_count": 12,
-  "max_players": 60,
-  "uptime_seconds": 3821,
-  "heartbeat_interval_seconds": 15
+  "instance_id": "22222222-2222-4222-8222-222222222222",
+  "sequence_number": 1,
+  "capabilities": [
+    "reports_status"
+  ],
+  "agent": {
+    "name": "dsg-dayz-admin-client",
+    "version": "0.2.0"
+  },
+  "server": {
+    "name": "DSG Chernarus #1",
+    "game_version": "1.xx",
+    "map": "chernarusplus",
+    "max_players": 60
+  },
+  "status": {
+    "uptime_seconds": 3821,
+    "player_count": 12,
+    "heartbeat_interval_seconds": 15
+  }
 }
