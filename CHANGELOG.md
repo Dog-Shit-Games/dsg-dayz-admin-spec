@@ -4,7 +4,7 @@
 
 - Upgrade receivers first. During migration the same endpoint accepts either the exact legacy body or the new report. Mixed shapes fail validation. See [migration and rollback](doc/contract.md#compatibility).
 - Group agent, server and status fields. Require a per-run UUID v4, an attempt sequence and the `reports_status` capability. Keep the existing credentials, route, 8,192-byte limit and HTTP 200 `{}` acknowledgment.
-- Acknowledge repeated, delayed and retained superseded reports without refreshing contact. Legacy retries still refresh contact. Flag a possible shared profile if a superseded run advances while the current run is fresh.
+- Require distinct registration and run IDs. Suppress repeated and lower retained sequences. Confirm a switch with two increasing reports and allow displaced reporters to recover after expiry. Cross-run ordering is best effort. See [ordering](doc/contract.md#order-reports). Legacy retries still refresh contact.
 - Publish the [capability and extension registry](doc/registry.md). Discard unknown extension data. No response negotiation or commands are enabled.
 - Update the mock and compatibility suite for both shapes. Preserve [legacy fixtures](examples/legacy/) for independent implementations.
 

@@ -17,7 +17,7 @@ Send a complete [current snapshot](../examples/heartbeat.json) on each attempt. 
 | Field | Meaning |
 | --- | --- |
 | `auth` | Existing `client_id` and `api_key` pair. Credentials go only in this object. |
-| `instance_id` | Public lowercase UUID v4 generated once per reporter lifetime. A restart generates a new UUID. Never copy it into an operator profile or use it to identify an owner. |
+| `instance_id` | Public lowercase UUID v4 generated once per reporter lifetime. A restart generates a new UUID. It MUST differ from `auth.client_id`. Never copy it into an operator profile or use it to identify an owner. |
 | `sequence_number` | Integer starting at 1 for the first attempted POST. Consume one number per attempt, even on timeout. Gaps are valid. Start a new run before exceeding 2,147,483,647. |
 | `capabilities` | Unique names including `reports_status`. See the [registry](registry.md). |
 | `agent` | Reporting software's `name` and `version`. Both are nonblank strings up to 64 characters. Independent agents use their own names. |
@@ -30,7 +30,7 @@ Never include player identifiers, remote commands or tenant IDs. Validate all fi
 ## Receive a snapshot
 
 1. Accept `POST /api/v1/heartbeat` over trusted HTTPS with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
-2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Discard unknown extension contents without logging or storing them.
+2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Discard unknown extension contents without logging or storing them.
 3. Authenticate the pair and resolve the server and owner from it. Never put secrets in URLs, logs or responses. Disable body logging at the proxy and application. Treat display fields as untrusted text.
 4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Errors and stale reports leave all three unchanged.
 5. For every successful acknowledgment return **HTTP 200**, `Content-Type: application/json` and `{}`. This is the only success body. It confirms receipt even when the snapshot did not advance.
@@ -52,19 +52,28 @@ Clients ignore error bodies. Limit request rates without preventing a normal ser
 
 ## Order reports
 
-Track the highest accepted sequence for the current run and remember a bounded history of superseded runs. Keep this state separate from the latest displayed snapshot. The mock remembers the current run plus seven prior runs. Receivers should document their own retention limit. An evicted UUID is indistinguishable from a new run. This ordering rule does not authenticate a sender or replace transport security.
+A sequence orders attempts within one run. UUIDs cannot establish which process started first. Switching runs is best effort. One delayed first delivery cannot displace a running reporter, but two delayed, increasing reports can look like a restart. No operator action is required for a single surviving reporter to recover.
 
-| Authenticated and valid report | Receiver action |
+Keep the current structured run and a bounded history per credential generation, separate from the displayed snapshot. For each remembered ID store the highest valid authenticated sequence observed, including provisional and conflicting attempts. The mock keeps the current ID and seven others. Insert new IDs and displaced current IDs at the front of the other IDs, dropping the oldest on overflow. Remove a promoted ID from that list. Document your retention limit. An evicted ID looks new.
+
+Apply the **first matching rule** using receiver receipt time. Every row returns HTTP 200 with `{}`. Only an acceptance or a legacy update changes the displayed snapshot, interval and last contact.
+
+| Report | Receiver action |
 | --- | --- |
-| First or previously unseen instance, any valid sequence | Accept immediately. Retire the prior current instance, even if it was fresh. |
-| Current instance, higher sequence | Accept the new snapshot, including jumps across missing attempts. |
-| Current instance, equal or lower sequence | Acknowledge without refreshing contact, even when offline. |
-| Retained superseded instance, any sequence | Acknowledge without replacing the current run or snapshot. If its sequence advances, update only its own watermark. |
-| Exact legacy snapshot | Refresh contact on every accepted request. Preserve all run watermarks and the current run's independent freshness deadline. |
+| Exact legacy snapshot | Refresh contact. Preserve all structured state, including deadlines. |
+| First structured report for this credential generation | Accept immediately, even if the sequence starts above one. |
+| Equal or lower sequence for any remembered ID | Ignore. Preserve all state, even after expiry. |
+| Higher sequence from the current run | Accept immediately. |
+| Previously unseen ID | Remember as provisional. |
+| Higher sequence for an unexpired provisional ID | Accept this new report and make its run current. Gaps are valid. |
+| Other advancing ID while the current run is fresh | Update only that ID's watermark, clear its expired confirmation and flag a possible shared profile locally. |
+| Other advancing ID after current expiry | Remember as provisional, even for a displaced run. |
 
-For example, run A sends 4, then 8. Run B starts at 1 and replaces A immediately. A delayed 8 from A gets `200 {}` without changing B. If A now sends 9 while B is still fresh, flag a **possible shared profile** locally. The two running servers may share credentials. Repeating A's 9 must not create another signal. Ask the operator to check for copied profiles and issue distinct credentials. Do not send an instruction to either game server.
+A provisional report opens a confirmation window of three times **its own** reported interval. Each ID has its own window. Every structured acceptance cancels **all** pending confirmations, preserves retained watermarks and sets current freshness to three times the accepted interval. Both windows end at the exact threshold. Expiry alone never publishes a stored report. A run that lost its confirmation must wait until current expiry and send two further increasing reports within a new window to take over.
 
-For the conflict decision, compare receipt time with three intervals since the latest fresh **current-run** report. At the threshold the current run is no longer fresh. A legacy update cannot extend that deadline. A higher sequence from a retained superseded run still cannot take over after the deadline.
+- B1 arrives before a delayed A1. B2 advances normally and cancels A's provisional status. Further A advances while B stays fresh signal possible overlap. Check for copied profiles and give distinct credentials to separate servers.
+- After a restart, C1 starts confirmation and C3 takes over if no structured acceptance intervenes and the window is still open. The dashboard usually changes one interval after the first report.
+- If B is actually still running and C goes silent, B can recover. Once C expires, B must send a sequence above its retained watermark and then another higher sequence within the window. Only that second report restores contact. Replays never count.
 
 ## Detect lost contact
 
@@ -75,13 +84,13 @@ Report **Never connected** until the first snapshot update. Report **Online** wh
 | 15 seconds (default) | 12:00:00 | 12:00:45 |
 | 60 seconds | 12:00:00 | 12:03:00 |
 
-The configured interval stays in the range 5–3,600 seconds during failures. Only the next attempt is delayed. Use one asynchronous request at a time, finite timeouts, bounded backoff with jitter and limited logs. Discard missed snapshots. Gameplay, startup and shutdown must continue even if the receiver is unavailable for a week. Do not block the game thread, replay a backlog or enable remote commands.
+The configured interval stays in the range 5â€“3,600 seconds during failures. Only the next attempt is delayed. Use one asynchronous request at a time, finite timeouts, bounded backoff with jitter and limited logs. Discard missed snapshots. Gameplay, startup and shutdown must continue even if the receiver is unavailable for a week. Do not block the game thread, replay a backlog or enable remote commands.
 
 ## Compatibility
 
 `0.2.0-pre.1` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
 
-1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on delayed reports.
+1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on repeated or lower retained sequences.
 2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Use disposable test data until the [transport requirements](#transport-safety) are met.
 3. **Roll back reporters first if needed.** Dual readers still accept exact legacy reports. Keep them deployed until no new reporters depend on them. Announce any future retirement of the legacy shape before removing it.
 

@@ -202,6 +202,7 @@ func TestRejectedRequestsDoNotAdvanceOrdering(t *testing.T) {
 		body string
 		want int
 	}{
+		{strings.Replace(good, "22222222-2222-4222-8222-222222222222", MockID, 1), 400},
 		{string(fixture(t, "bad-key")), 401},
 		{string(fixture(t, "invalid-interval")), 400},
 	} {

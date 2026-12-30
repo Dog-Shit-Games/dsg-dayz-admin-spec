@@ -72,6 +72,8 @@ for link, prefix, shape, interval_path in shapes:
             (interval_path, "minimum")
         ]:
             raise SystemExit(f"{path} must fail only the interval minimum")
+        if data.get("instance_id") == data["auth"]["client_id"]:
+            raise SystemExit(f"{path} uses the registration ID as the run ID")
         status = data.get("status", data)
         server = data.get("server", data)
         if status["player_count"] > server["max_players"]:

@@ -6,24 +6,29 @@ import "time"
 type Outcome string
 
 const (
-	Fresh      Outcome = "snapshot updated"
-	Repeated   Outcome = "stale or repeated sequence ignored"
-	Superseded Outcome = "superseded run ignored"
-	Conflict   Outcome = "superseded run ignored, possible shared profile"
+	Fresh       Outcome = "snapshot updated"
+	Repeated    Outcome = "stale or repeated sequence ignored"
+	Provisional Outcome = "waiting for a higher sequence from this run"
+	Conflict    Outcome = "other run ignored, possible shared profile"
 )
 
 type watermark struct {
-	instance string
-	sequence int64
+	instance     string
+	sequence     int64
+	confirmUntil time.Time
 }
 
 // This mock serves one credential pair. Keep the current run at index zero,
-// followed by up to seven previous runs in order of replacement.
+// followed by up to seven other runs in order of insertion or displacement.
 type history struct {
 	latest       snapshot
 	lastContact  time.Time
 	runs         [8]watermark
 	currentUntil time.Time
+}
+
+func window(interval int64) time.Duration {
+	return time.Duration(3*interval) * time.Second
 }
 
 func (h *history) record(s snapshot, now time.Time) Outcome {
@@ -35,24 +40,35 @@ func (h *history) record(s snapshot, now time.Time) Outcome {
 				break
 			}
 		}
-		switch {
-		case index < 0:
-			copy(h.runs[1:], h.runs[:len(h.runs)-1])
-		case index > 0:
-			// Advance only the retired watermark. A retry of this same
-			// sequence must not signal a new conflict.
-			if s.sequence > h.runs[index].sequence {
-				h.runs[index].sequence = s.sequence
-				if now.Before(h.currentUntil) {
-					return Conflict
-				}
-			}
-			return Superseded
-		case s.sequence <= h.runs[0].sequence:
+		if index >= 0 && s.sequence <= h.runs[index].sequence {
 			return Repeated
 		}
-		h.runs[0] = watermark{s.instance, s.sequence}
-		h.currentUntil = now.Add(time.Duration(3*s.interval) * time.Second)
+		mark := watermark{instance: s.instance, sequence: s.sequence}
+		switch {
+		case h.runs[0].instance == "" || index == 0:
+			// The first structured run and current advances need no confirmation.
+		case index < 0:
+			copy(h.runs[2:], h.runs[1:])
+			mark.confirmUntil = now.Add(window(s.interval))
+			h.runs[1] = mark
+			return Provisional
+		case now.Before(h.runs[index].confirmUntil):
+			// Only the confirming report can replace the snapshot.
+			copy(h.runs[1:index+1], h.runs[:index])
+		case now.Before(h.currentUntil):
+			h.runs[index] = mark
+			return Conflict
+		default:
+			mark.confirmUntil = now.Add(window(s.interval))
+			h.runs[index] = mark
+			return Provisional
+		}
+		h.runs[0] = mark
+		h.currentUntil = now.Add(window(s.interval))
+		// No evidence accumulated before this advance can confirm a switch.
+		for i := range h.runs {
+			h.runs[i].confirmUntil = time.Time{}
+		}
 	}
 	// A legacy request updates the displayed snapshot and contact without
 	// altering the independent ordering and freshness of the current run.

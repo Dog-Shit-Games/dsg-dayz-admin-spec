@@ -26,8 +26,9 @@ paths:
         Reject duplicate names everywhere, even inside ignored extension values.
         Accept exactly one complete shape. Bind ownership to the auth pair.
         A fresh report replaces the saved snapshot, interval and receipt time.
-        Acknowledge authenticated stale, repeated and retained superseded reports
+        Acknowledge authenticated stale, repeated and provisional reports
         without refreshing contact. Legacy repeats refresh contact during migration.
+        Confirm a different run with two increasing reports as defined in doc/contract.md.
         Never log request bodies, credentials or unknown extension data.
         No response negotiation, player identifiers or commands.
       requestBody:
@@ -85,7 +86,7 @@ components:
           minLength: 36
           maxLength: 36
           pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-          description: Public lowercase UUID v4 for this reporter lifetime. Never use for authentication.
+          description: Public lowercase UUID v4 for this reporter lifetime. Must differ from auth.client_id. Never use for authentication.
         sequence_number:
           type: integer
           minimum: 1

@@ -15,22 +15,34 @@ func TestOrderingAndConflict(t *testing.T) {
 		seq, interval int64
 		want          Outcome
 	}{
-		{0, "first", 5, 15, Fresh}, // A gap before the first observed attempt.
-		{1, "first", 5, 60, Repeated},
-		{2, "first", 4, 60, Repeated},
-		{3, "first", 9, 60, Fresh},
-		{4, "second", 1, 15, Fresh}, // Immediate restart.
-		{5, "first", 9, 60, Superseded},
-		{6, "first", 10, 60, Conflict},
-		{7, "first", 10, 60, Superseded},
-		{8, "", 0, 60, Fresh}, // Rolling back to legacy preserves watermarks.
-		{9, "", 0, 60, Fresh},
-		{10, "second", 1, 30, Repeated},
-		{48, "first", 11, 15, Conflict},
-		{49, "first", 12, 15, Superseded}, // Exactly three intervals from second's receipt.
-		{50, "second", 4, 30, Fresh},
-		{51, "first", 12, 60, Superseded},
-		{52, "first", 13, 60, Conflict},
+		{0, "B", 1, 15, Fresh},
+		{1, "A", 1, 15, Provisional}, // Delayed first delivery from the previous process.
+		{2, "B", 2, 15, Fresh},
+		{3, "A", 1, 15, Repeated},
+		{4, "A", 2, 15, Conflict}, // B's progress canceled A's confirmation.
+		{5, "A", 2, 15, Repeated},
+		{46, "B", 3, 15, Fresh}, // B still reports after A's original window.
+		{47, "C", 5, 15, Provisional},
+		{48, "C", 4, 60, Repeated},
+		{49, "C", 9, 15, Fresh}, // Gaps are allowed during confirmation.
+		{50, "B", 3, 60, Repeated},
+		{51, "B", 4, 60, Conflict},
+		{93, "B", 5, 60, Conflict},
+		{94, "B", 5, 60, Repeated}, // Exactly three C intervals. No automatic switch.
+		{95, "B", 6, 15, Provisional},
+		{96, "", 0, 60, Fresh},
+		{97, "", 0, 60, Fresh},
+		{98, "B", 6, 15, Repeated},
+		{99, "B", 7, 15, Fresh}, // Automatic recovery after expiry.
+		{100, "D", 1, 5, Provisional},
+		{115, "D", 2, 5, Conflict}, // Confirmation expired while current was fresh.
+		{144, "D", 3, 5, Provisional},
+		{159, "D", 4, 5, Provisional}, // Expired evidence cannot confirm.
+		{160, "D", 5, 5, Fresh},
+		{161, "E", 1, 15, Provisional},
+		{162, "F", 1, 15, Provisional},
+		{163, "E", 2, 15, Fresh},
+		{164, "F", 2, 15, Conflict},
 	} {
 		before := h
 		now := start.Add(time.Duration(step.second) * time.Second)
@@ -56,14 +68,20 @@ func TestBoundedRunRetention(t *testing.T) {
 	now := time.Unix(1000, 0)
 	for i := 0; i < 9; i++ {
 		report := snapshot{instance: fmt.Sprint(i), sequence: 1, interval: 15}
+		if i > 0 {
+			if h.record(report, now) != Provisional {
+				t.Fatal("missing provisional run")
+			}
+			report.sequence++
+		}
 		if h.record(report, now) != Fresh {
-			t.Fatal("new run ignored")
+			t.Fatal("failed to switch")
 		}
 	}
-	if h.record(snapshot{instance: "1", sequence: 1, interval: 15}, now) != Superseded {
-		t.Fatal("lost a retained run")
+	if h.record(snapshot{instance: "1", sequence: 1, interval: 15}, now) != Repeated {
+		t.Fatal("lost retained run")
 	}
-	if h.record(snapshot{instance: "0", sequence: 1, interval: 15}, now) != Fresh {
-		t.Fatal("oldest run was not evicted")
+	if h.record(snapshot{instance: "0", sequence: 1, interval: 15}, now) != Provisional {
+		t.Fatal("evicted run should need confirmation")
 	}
 }

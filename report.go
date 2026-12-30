@@ -50,7 +50,7 @@ func parseReport(f fields) (snapshot, bool) {
 			}
 		}
 		s.instance, s.sequence = f.text("instance_id"), f.integer("sequence_number")
-		if len(f) != expected || !instancePattern.MatchString(s.instance) ||
+		if len(f) != expected || !instancePattern.MatchString(s.instance) || s.instance == f.child("auth").text("client_id") ||
 			s.sequence < 1 || s.sequence > 2147483647 || !validCapabilities(f["capabilities"]) {
 			return snapshot{}, false
 		}

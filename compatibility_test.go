@@ -2,7 +2,9 @@ package heartbeat
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -52,14 +54,24 @@ func TestCompatibility(t *testing.T) {
 		}
 	}
 
+	runCompatibility(t, origin, id, key)
+}
+
+func runCompatibility(t *testing.T, origin, id, key string) string {
+	t.Helper()
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	run := fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 	withAuth := func(name, secret string) []byte {
 		body := fixture(t, name)
-		if id == MockID && key == MockKey {
-			return body
-		}
 		values := object(body)
 		if values == nil {
 			t.Fatalf("invalid JSON in fixture %s", name)
+		}
+		if _, structured := values["instance_id"]; structured {
+			values["instance_id"] = run
 		}
 		values["auth"] = fields{"client_id": id, "api_key": secret}
 		body, err := json.Marshal(values)
@@ -114,7 +126,9 @@ func TestCompatibility(t *testing.T) {
 		{"valid", Path, "application/json", good, 200},
 		{"repeat", Path, "application/json", good, 200},
 		{"gap and unknown vocabulary", Path, "application/json", gap, 200},
+		{"repeat gap", Path, "application/json", gap, 200},
 		{"stale", Path, "application/json", good, 200},
+		{"registration as run", Path, "application/json", variant(func(f fields) { f["instance_id"] = id }), 400},
 		{"hybrid", Path, "application/json", hybrid, 400},
 		{"missing reports_status", Path, "application/json", noStatus, 400},
 		{"duplicate in extension", Path, "application/json", duplicate, 400},
@@ -149,5 +163,37 @@ func TestCompatibility(t *testing.T) {
 				t.Error("response disclosed a credential")
 			}
 		})
+	}
+	return run
+}
+
+func TestCompatibilityRetainedState(t *testing.T) {
+	m := &Mock{}
+	updates := make(chan history, 32)
+	m.Observe = func(Outcome) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		updates <- m.history
+	}
+	srv := httptest.NewServer(m)
+	defer srv.Close()
+	previous := ""
+	for i := 0; i < 2; i++ {
+		run := runCompatibility(t, srv.URL, MockID, MockKey)
+		if run == previous || len(updates) != 7 {
+			t.Fatal("expected a distinct run and seven acknowledgments")
+		}
+		<-updates // legacy
+		legacy, first, repeat, gap, duplicate, stale := <-updates, <-updates, <-updates, <-updates, <-updates, <-updates
+		if i == 0 && (first.latest.instance != run || first.latest.sequence != 1) {
+			t.Fatal("first report did not establish the initial run")
+		}
+		if i == 1 && (first.latest != legacy.latest || first.lastContact != legacy.lastContact || first.runs[0].instance != previous || first.runs[1].instance != run) {
+			t.Fatal("provisional report replaced the displayed legacy snapshot or lost the previous run")
+		}
+		if first != repeat || gap.latest.instance != run || gap.latest.sequence != 3 || gap != duplicate || gap != stale {
+			t.Fatal("gap failed to advance the snapshot or a replay changed state")
+		}
+		previous = run
 	}
 }

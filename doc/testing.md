@@ -49,7 +49,7 @@ Remove-Item Env:DSG_CHECK_URL
 
 For a different backend, use HTTPS with a trusted certificate. Set `DSG_CHECK_ID` and `DSG_CHECK_KEY` through the environment with a disposable pair provisioned by that backend. Never commit it. Clear all three variables after testing. The suite refuses redirects and allows plain HTTP only on numeric loopback addresses with the mock pair.
 
-Use an isolated server record. The suite sends 17 requests. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
+Use an isolated server record. Each invocation generates one UUID v4 for the structured cases and sends 19 requests, including a rejection case that copies the registration ID into `instance_id`. Use a v4 registration to exercise the cross-field check independently of UUID format. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
 
 HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state with a controlled clock and disposable credentials. The [mock ordering tests](../history_test.go) show the same cases without requiring an administration API.
 
@@ -57,11 +57,15 @@ HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state w
 | --- | --- |
 | Run A sends sequence 1 and then 3 | The latest snapshot and receipt time advance on both. |
 | Run A repeats 3 or sends 2 with a changed interval | Acknowledge each. The saved interval, snapshot and receipt time remain unchanged. |
-| Run B starts at 1 while A is online | B takes over immediately. |
-| A sends 4 while B is fresh | A cannot overwrite B. Flag a possible shared profile once for this advancement. |
+| Run B starts at 1 while A is online | B is provisional. Keep A and its receipt time. |
+| A sends 4, then B sends 2 | A stays current. B's advance signals a possible shared profile. |
+| A falls silent for three intervals | No timer promotes B. A duplicate B2 still cannot refresh contact. |
+| B sends 3 and then 5 within three B intervals after A expires | B3 starts confirmation. B5 takes over. |
 | Legacy fixture arrives twice | Both refresh contact. B's independent sequence and freshness deadline stay unchanged. |
-| B repeats 1 after the legacy report | Acknowledge without replacing the displayed legacy snapshot. |
-| B sends 2 | B's snapshot becomes current again. |
+| B repeats 5 after the legacy report | Acknowledge without replacing the displayed legacy snapshot. |
+| B sends 6 | B's snapshot becomes current again. |
+
+Run the suite twice without clearing the registration. After each invocation the snapshot must show a distinct structured run at sequence 3. On the second invocation sequence 1 is provisional. Its repeat cannot confirm it. Sequence 3 confirms the switch and neither the repeat nor the lower sequence can refresh its receipt time.
 
 Separately verify immediate revocation and that malformed, unauthorized, throttled and failed requests leave state unchanged. Confirm discarded extension data never appears in logs or storage. Run fault and recovery checks in a controlled environment.
 
