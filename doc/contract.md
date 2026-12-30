@@ -2,18 +2,38 @@
 
 The operator chooses a backend and gives each game server a separate credential pair. Generate a random UUID and a high-entropy opaque key for each server. Provide the operator with `api_url` (the HTTPS origin), `client_id` and `api_key` for the mod's `$profile:DSGAdmin/config.json`. Store a key verifier and support rotation and revocation. The protocol has no dependency on a particular login or account system.
 
+The operator controls the destination and can switch to an independent implementation. Send reports only to the configured origin. Never fall back to a vendor endpoint, discover another receiver or contact a registry. A valid report needs no DSG account, proprietary library or secondary service.
+
 ## Transport safety
 
 **Never send a real key directly through DayZDiag 1.30.164484.93.** A live test with disposable credentials accepted an invalid certificate for the wrong hostname. An HTTPS URL alone does not establish that this runtime authenticated the receiver.
 
 Use a transport that checks the certificate chain, matches the configured hostname and refuses redirects before sending real credentials. Confirm rejection of untrusted certificates and name mismatches with disposable credentials on the intended installation. If these checks fail or remain unverified, keep real credentials out of the mod and use only disposable test data. Never disable certificate checks.
 
+## Build the report
+
+Send a complete [current snapshot](../examples/heartbeat.json) on each attempt. Use exactly these fields. The [OpenAPI schema](../openapi.yaml) defines the limits.
+
+| Field | Meaning |
+| --- | --- |
+| `auth` | Existing `client_id` and `api_key` pair. Credentials go only in this object. |
+| `instance_id` | Public lowercase UUID v4 generated once per reporter lifetime. A restart generates a new UUID. Never copy it into an operator profile or use it to identify an owner. |
+| `sequence_number` | Integer starting at 1 for the first attempted POST. Consume one number per attempt, even on timeout. Gaps are valid. Start a new run before exceeding 2,147,483,647. |
+| `capabilities` | Unique names including `reports_status`. See the [registry](registry.md). |
+| `agent` | Reporting software's `name` and `version`. Both are nonblank strings up to 64 characters. Independent agents use their own names. |
+| `server` | Display `name`, `game_version`, `map` and `max_players`. |
+| `status` | `uptime_seconds`, aggregate `player_count` and configured `heartbeat_interval_seconds`. |
+| `extensions` | Optional map of named JSON objects. Omit it when unused. No extensions are registered. |
+
+Never include player identifiers, remote commands or tenant IDs. Validate all fields even on stale reports. Never depend on optional capabilities or extension contents to interpret the baseline snapshot.
+
 ## Receive a snapshot
 
-1. Accept `POST /api/v1/heartbeat` over trusted HTTPS with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Match the exact field names in the [example](../examples/heartbeat.json). Reject duplicates, unknown fields and invalid types. Integer fields use decimal notation without fractions or exponents.
-2. Validate the [OpenAPI constraints](../openapi.yaml). Also enforce `player_count <= max_players`. The candidate requires all eight telemetry fields. Counts are aggregate. Never include player identifiers, remote commands or a tenant ID.
-3. Check `auth.client_id` and `auth.api_key` as one pair. Resolve the server and its owner from that pair. Never put secrets in URLs, logs or responses. Disable request body logging at the proxy and application. Treat all display fields as untrusted text.
-4. For a valid request, save the latest snapshot, the configured interval and the receiver's receipt time together. A repeated snapshot refreshes contact. Return **HTTP 200**, `Content-Type: application/json` and the body `{}`. A rejected request leaves the previous snapshot and time unchanged.
+1. Accept `POST /api/v1/heartbeat` over trusted HTTPS with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
+2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Discard unknown extension contents without logging or storing them.
+3. Authenticate the pair and resolve the server and owner from it. Never put secrets in URLs, logs or responses. Disable body logging at the proxy and application. Treat display fields as untrusted text.
+4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Errors and stale reports leave all three unchanged.
+5. For every successful acknowledgment return **HTTP 200**, `Content-Type: application/json` and `{}`. This is the only success body. It confirms receipt even when the snapshot did not advance.
 
 DayZDiag 1.30.164484.93 treated HTTP 204 with an empty body as a REST failure. The same test succeeded with the JSON acknowledgment. Keep the response object empty to avoid returning commands or data to the mod.
 
@@ -30,20 +50,42 @@ DayZDiag 1.30.164484.93 treated HTTP 204 with an empty body as a REST failure. T
 
 Clients ignore error bodies. Limit request rates without preventing a normal server from checking in every five seconds. Allow a small burst for tests and restarts.
 
+## Order reports
+
+Track the highest accepted sequence for the current run and remember a bounded history of superseded runs. Keep this state separate from the latest displayed snapshot. The mock remembers the current run plus seven prior runs. Receivers should document their own retention limit. An evicted UUID is indistinguishable from a new run. This ordering rule does not authenticate a sender or replace transport security.
+
+| Authenticated and valid report | Receiver action |
+| --- | --- |
+| First or previously unseen instance, any valid sequence | Accept immediately. Retire the prior current instance, even if it was fresh. |
+| Current instance, higher sequence | Accept the new snapshot, including jumps across missing attempts. |
+| Current instance, equal or lower sequence | Acknowledge without refreshing contact, even when offline. |
+| Retained superseded instance, any sequence | Acknowledge without replacing the current run or snapshot. If its sequence advances, update only its own watermark. |
+| Exact legacy snapshot | Refresh contact on every accepted request. Preserve all run watermarks and the current run's independent freshness deadline. |
+
+For example, run A sends 4, then 8. Run B starts at 1 and replaces A immediately. A delayed 8 from A gets `200 {}` without changing B. If A now sends 9 while B is still fresh, flag a **possible shared profile** locally. The two running servers may share credentials. Repeating A's 9 must not create another signal. Ask the operator to check for copied profiles and issue distinct credentials. Do not send an instruction to either game server.
+
+For the conflict decision, compare receipt time with three intervals since the latest fresh **current-run** report. At the threshold the current run is no longer fresh. A legacy update cannot extend that deadline. A higher sequence from a retained superseded run still cannot take over after the deadline.
+
 ## Detect lost contact
 
-Report **Never connected** until the first valid request. Report **Online** while elapsed time is less than three times the last accepted `heartbeat_interval_seconds`. At the threshold report **Offline**. The next valid snapshot restores **Online** immediately. Offline indicates lost contact. It cannot prove the game stopped.
+Report **Never connected** until the first snapshot update. Report **Online** while elapsed time is less than three times the last accepted `heartbeat_interval_seconds`. At the threshold report **Offline**. The next fresh snapshot restores **Online** immediately. Offline indicates lost contact. It cannot prove the game stopped.
 
 | Last accepted interval | Last contact | First offline time |
 | --- | --- | --- |
 | 15 seconds (default) | 12:00:00 | 12:00:45 |
 | 60 seconds | 12:00:00 | 12:03:00 |
 
-The configured interval stays in the range 5–3,600 seconds during failures. Only the next attempt is delayed. Use one asynchronous request at a time, finite timeouts, bounded backoff with jitter and limited logs. Discard missed snapshots. Gameplay, startup and shutdown must continue during extended outages.
+The configured interval stays in the range 5–3,600 seconds during failures. Only the next attempt is delayed. Use one asynchronous request at a time, finite timeouts, bounded backoff with jitter and limited logs. Discard missed snapshots. Gameplay, startup and shutdown must continue even if the receiver is unavailable for a week. Do not block the game thread, replay a backlog or enable remote commands.
 
 ## Compatibility
 
-`0.1.0-pre.1` identifies this candidate. Pin the same revision in the mod and receiver. The `v1` route is provisional. [Bohemia's REST API](https://github.com/BohemiaInteractive/DayZ-Script-Diff/blob/806f1085c4f350b96ea2adfb314d16738f634659/scripts/3_game/http/restapi.c#L108-L128) documents setting Content-Type. The DayZDiag probe confirmed that `SetHeader` only sets Content-Type. Send both credentials in the JSON `auth` object only. Never retry with a different credential format.
+`0.2.0-pre.1` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
+
+1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on delayed reports.
+2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Use disposable test data until the [transport requirements](#transport-safety) are met.
+3. **Roll back reporters first if needed.** Dual readers still accept exact legacy reports. Keep them deployed until no new reporters depend on them. Announce any future retirement of the legacy shape before removing it.
+
+[Bohemia's REST API](https://github.com/BohemiaInteractive/DayZ-Script-Diff/blob/806f1085c4f350b96ea2adfb314d16738f634659/scripts/3_game/http/restapi.c#L108-L128) documents setting Content-Type. The DayZDiag probe confirmed that `SetHeader` only sets Content-Type. Keep authentication in the JSON body.
 
 Before tagging a stable contract, verify the transport and all telemetry fields on the target dedicated server. Record the result without including credentials or request bodies.
 

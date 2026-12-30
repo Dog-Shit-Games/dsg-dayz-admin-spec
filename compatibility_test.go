@@ -61,12 +61,8 @@ func TestCompatibility(t *testing.T) {
 		if values == nil {
 			t.Fatalf("invalid JSON in fixture %s", name)
 		}
-		auth, err := json.Marshal(map[string]string{"client_id": id, "api_key": secret})
-		if err != nil {
-			t.Fatal(err)
-		}
-		values["auth"] = auth
-		body, err = json.Marshal(values)
+		values["auth"] = fields{"client_id": id, "api_key": secret}
+		body, err := json.Marshal(values)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,6 +74,29 @@ func TestCompatibility(t *testing.T) {
 		incorrect += "2"
 	}
 	wrong := withAuth("bad-key", incorrect)
+	legacy := withAuth("legacy/heartbeat", key)
+	variant := func(edit func(fields)) []byte {
+		data := object(good)
+		if data == nil {
+			t.Fatal("expected a JSON report")
+		}
+		edit(data)
+		body, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	gap := variant(func(f fields) {
+		f["sequence_number"] = 3
+		f["capabilities"] = []string{"reports_status", "example_future"}
+		f["extensions"] = fields{"example_future": fields{"sample": true}}
+	})
+	hybrid := variant(func(f fields) { f["server_name"] = "legacy field" })
+	noStatus := variant(func(f fields) { f["capabilities"] = []string{"example_future"} })
+	duplicate := variant(func(f fields) {
+		f["extensions"] = json.RawMessage(`{"example_future":{"list":[{"k":1,"k":2}]}}`)
+	})
 
 	client := &http.Client{
 		Timeout:       10 * time.Second,
@@ -88,8 +107,17 @@ func TestCompatibility(t *testing.T) {
 		body              []byte
 		want              int
 	}{
+		{"legacy", Path, "application/json", legacy, 200},
+		{"legacy repeat", Path, "application/json", legacy, 200},
+		{"legacy bad key", Path, "application/json", withAuth("legacy/bad-key", incorrect), 401},
+		{"legacy bad interval", Path, "application/json", withAuth("legacy/invalid-interval", key), 400},
 		{"valid", Path, "application/json", good, 200},
 		{"repeat", Path, "application/json", good, 200},
+		{"gap and unknown vocabulary", Path, "application/json", gap, 200},
+		{"stale", Path, "application/json", good, 200},
+		{"hybrid", Path, "application/json", hybrid, 400},
+		{"missing reports_status", Path, "application/json", noStatus, 400},
+		{"duplicate in extension", Path, "application/json", duplicate, 400},
 		{"bad key", Path, "application/json", wrong, 401},
 		{"bad interval", Path, "application/json", withAuth("invalid-interval", key), 400},
 		{"malformed", Path, "application/json", []byte("{"), 400},

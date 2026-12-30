@@ -28,15 +28,18 @@ func main() {
 		log.Fatal("use nonnegative -failures and -status 429 or 503")
 	}
 	var accepted atomic.Int64
-	receiver := heartbeat.Receiver(func() int {
-		n := accepted.Add(1)
-		code := http.StatusOK
-		if n <= *failures {
-			code = *status
-		}
-		log.Printf("valid heartbeat %d, returning %d", n, code)
-		return code
-	})
+	receiver := &heartbeat.Mock{
+		Observe: func(outcome heartbeat.Outcome) { log.Print(outcome) },
+		NextStatus: func() int {
+			n := accepted.Add(1)
+			code := http.StatusOK
+			if n <= *failures {
+				code = *status
+			}
+			log.Printf("valid heartbeat %d, returning %d", n, code)
+			return code
+		},
+	}
 	srv := &http.Server{
 		Addr:           *listen,
 		Handler:        receiver,

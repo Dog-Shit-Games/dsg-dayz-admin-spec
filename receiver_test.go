@@ -2,6 +2,8 @@ package heartbeat
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,9 +51,9 @@ func TestReceiver(t *testing.T) {
 		want           int
 	}{
 		{"unknown", "{", `{"command":true,`, 400},
-		{"duplicate", "{", `{"player_count":8,`, 400},
+		{"duplicate", "{", `{"sequence_number":8,`, 400},
 		{"duplicate auth", `"client_id":`, `"api_key":"duplicate","client_id":`, 400},
-		{"case", "mod_version", "Mod_Version", 400},
+		{"case", "version", "Version", 400},
 		{"bad UUID", MockID, "invalid", 400},
 		{"other UUID", MockID, "21111111-1111-4111-8111-111111111111", 401},
 		{"empty key", MockKey, "", 400},
@@ -71,6 +73,13 @@ func TestReceiver(t *testing.T) {
 		{"max interval", ": 15", ": 3600", 200},
 		{"min interval", ": 15", ": 5", 200},
 		{"high interval", ": 15", ": 3601", 400},
+		{"sequence fraction", `"sequence_number": 1`, `"sequence_number": 1.0`, 400},
+		{"sequence exponent", `"sequence_number": 1`, `"sequence_number": 1e0`, 400},
+		{"duplicate in agent", `"agent": {`, `"agent": {"name":null,`, 400},
+		{"duplicate in server", `"server": {`, `"server": {"name":null,`, 400},
+		{"duplicate in status", `"status": {`, `"status": {"player_count":0,`, 400},
+		{"duplicate extension", "{", `{"extensions":{"demo":{},"demo":{}},`, 400},
+		{"duplicate escaped key in nested array", "{", `{"extensions":{"demo":{"a":[{"x":null,"\u0078":2}]}},`, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Replace(good, tc.from, tc.to, 1)
@@ -93,5 +102,125 @@ func TestReceiver(t *testing.T) {
 	receiver.ServeHTTP(w, r)
 	if w.Code != 405 || w.Header().Get("Allow") != "POST" {
 		t.Error("expected POST only")
+	}
+}
+
+func TestShapes(t *testing.T) {
+	receiver := Receiver(nil)
+	for _, prefix := range []string{"", "legacy/"} {
+		original := fixture(t, prefix+"heartbeat")
+		mutate := func(name string, want int, edit func(fields)) {
+			t.Helper()
+			t.Run(prefix+name, func(t *testing.T) {
+				value := object(original)
+				edit(value)
+				data, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := status(t, receiver, string(data)); got != want {
+					t.Fatalf("got %d, want %d", got, want)
+				}
+			})
+		}
+		mutate("exact shape", 200, func(fields) {})
+		for name := range object(original) {
+			mutate("missing "+name, 400, func(f fields) { delete(f, name) })
+		}
+		mutate("invalid nested auth", 400, func(f fields) { f.child("auth")["tenant_id"] = 123 })
+		if prefix != "" {
+			for _, name := range []string{"status", "agent", "server", "capabilities", "instance_id", "extensions", "sequence_number"} {
+				mutate("extra "+name, 400, func(f fields) { f[name] = fields{} })
+			}
+			continue
+		}
+		for _, group := range []string{"agent", "server", "status"} {
+			mutate(group+" null", 400, func(f fields) { f[group] = nil })
+			mutate(group+" extra field", 400, func(f fields) { f.child(group)["unused"] = true })
+			for name := range object(original).child(group) {
+				mutate("missing "+group+"."+name, 400, func(f fields) { delete(f.child(group), name) })
+			}
+		}
+		for _, name := range []string{"name", "version"} {
+			mutate("agent blank "+name, 400, func(f fields) { f.child("agent")[name] = "  " })
+			mutate("agent long "+name, 400, func(f fields) { f.child("agent")[name] = strings.Repeat("x", 65) })
+		}
+		for _, tc := range []struct {
+			name, field string
+			value       any
+			want        int
+		}{
+			{"hybrid", "server_name", "old", 400},
+			{"uppercase uuid", "instance_id", "22222222-2222-4222-8222-22222222222A", 400},
+			{"wrong version", "instance_id", "22222222-2222-5222-8222-222222222222", 400},
+			{"wrong variant", "instance_id", "22222222-2222-4222-7222-222222222222", 400},
+			{"zero sequence", "sequence_number", 0, 400},
+			{"last sequence", "sequence_number", 2147483647, 200},
+			{"overflow sequence", "sequence_number", int64(2147483648), 400},
+			{"sequence string", "sequence_number", "1", 400},
+			{"capability null", "capabilities", nil, 400},
+			{"capability missing", "capabilities", []string{"other"}, 400},
+			{"capability repeated", "capabilities", []string{"reports_status", "reports_status"}, 400},
+			{"capability bad type", "capabilities", []any{"reports_status", 1}, 400},
+			{"capability invalid", "capabilities", []string{"reports_status", "Bad"}, 400},
+			{"empty extensions", "extensions", fields{}, 200},
+			{"extensions array", "extensions", []any{}, 400},
+			{"extensions null", "extensions", nil, 400},
+			{"invalid name", "extensions", fields{"1name": fields{}}, 400},
+			{"empty name", "extensions", fields{"": fields{}}, 400},
+			{"long name", "extensions", fields{strings.Repeat("x", 65): fields{}}, 400},
+			{"null value", "extensions", fields{"x": nil}, 400},
+			{"list value", "extensions", fields{"x": []any{}}, 400},
+			{"unknown object", "extensions", fields{"future": fields{"nested": []any{true, nil, fields{}}}}, 200},
+		} {
+			mutate(tc.name, tc.want, func(f fields) { f[tc.field] = tc.value })
+		}
+		for _, tc := range []struct{ extra, extensions, want int }{{31, 16, 200}, {32, 16, 400}, {31, 17, 400}} {
+			mutate(fmt.Sprintf("extra %d extensions %d", tc.extra, tc.extensions), tc.want, func(f fields) {
+				list := []string{"reports_status"}
+				for i := 0; i < tc.extra; i++ {
+					list = append(list, fmt.Sprintf("other_%d", i))
+				}
+				ext := fields{}
+				for i := 0; i < tc.extensions; i++ {
+					ext[fmt.Sprintf("vendor_%d", i)] = fields{}
+				}
+				f["capabilities"], f["extensions"] = list, ext
+			})
+		}
+	}
+}
+
+func TestRejectedRequestsDoNotAdvanceOrdering(t *testing.T) {
+	m := &Mock{}
+	good := string(fixture(t, "heartbeat"))
+	if status(t, m, good) != 200 {
+		t.Fatal("expected initial acceptance")
+	}
+	before := m.history
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{string(fixture(t, "bad-key")), 401},
+		{string(fixture(t, "invalid-interval")), 400},
+	} {
+		body := strings.Replace(tc.body, `"sequence_number": 1`, `"sequence_number": 99`, 1)
+		if status(t, m, body) != tc.want || m.history != before {
+			t.Fatal("rejected report changed state or returned unexpected status")
+		}
+	}
+	m.NextStatus = func() int { return 503 }
+	next := strings.Replace(good, `"sequence_number": 1`, `"sequence_number": 2`, 1)
+	if status(t, m, next) != 503 || m.history != before {
+		t.Fatal("simulated outage changed state")
+	}
+	m.NextStatus = nil
+	if status(t, m, next) != 200 || m.history.latest.sequence != 2 {
+		t.Fatal("failed to recover after an outage")
+	}
+	after := m.history
+	if status(t, m, next) != 200 || status(t, m, good) != 200 || m.history != after {
+		t.Fatal("repeated or delayed delivery refreshed contact")
 	}
 }
