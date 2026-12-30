@@ -10,6 +10,11 @@ root = Path(__file__).resolve().parents[1]
 spec = yaml.safe_load((root / "openapi.yaml").read_text(encoding="utf-8"))
 validate(spec)
 operation = spec["paths"]["/api/v1/heartbeat"]["post"]
+ack = operation["responses"]["200"]["content"]["application/json"]
+ack_schema = Draft202012Validator(ack["schema"])
+ack_schema.validate(ack["example"])
+if ack["example"] != {} or ack_schema.is_valid({"unexpected": True}):
+    raise SystemExit("Expected the empty JSON acknowledgment object")
 media = operation["requestBody"]["content"]["application/json"]
 schema = {"components": spec["components"], **media["schema"]}
 Draft202012Validator.check_schema(schema)

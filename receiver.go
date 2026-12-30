@@ -32,8 +32,13 @@ var (
 func Receiver(nextStatus func() int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		status := checkRequest(r)
-		if status == http.StatusNoContent && nextStatus != nil {
+		if status == http.StatusOK && nextStatus != nil {
 			status = nextStatus()
+		}
+		if status == http.StatusOK {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, "{}")
+			return
 		}
 		if status == http.StatusMethodNotAllowed {
 			w.Header().Set("Allow", "POST")
@@ -80,7 +85,7 @@ func checkRequest(r *http.Request) int {
 	if id != MockID || subtle.ConstantTimeCompare([]byte(key), []byte(MockKey)) != 1 {
 		return http.StatusUnauthorized
 	}
-	return http.StatusNoContent
+	return http.StatusOK
 }
 
 type fields map[string]json.RawMessage

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -87,8 +88,8 @@ func TestCompatibility(t *testing.T) {
 		body              []byte
 		want              int
 	}{
-		{"valid", Path, "application/json", good, 204},
-		{"repeat", Path, "application/json", good, 204},
+		{"valid", Path, "application/json", good, 200},
+		{"repeat", Path, "application/json", good, 200},
 		{"bad key", Path, "application/json", wrong, 401},
 		{"bad interval", Path, "application/json", withAuth("invalid-interval", key), 400},
 		{"malformed", Path, "application/json", []byte("{"), 400},
@@ -106,8 +107,15 @@ func TestCompatibility(t *testing.T) {
 				t.Errorf("got HTTP %d, want %d", resp.StatusCode, tc.want)
 			}
 			data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-			if err != nil || len(data) > maxBytes || (tc.want == 204 && len(data) > 0) {
+			if err != nil || len(data) > maxBytes {
 				t.Error("invalid response body")
+			}
+			if tc.want == http.StatusOK {
+				media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+				ack := object(data)
+				if err != nil || media != "application/json" || ack == nil || len(ack) != 0 {
+					t.Error("expected application/json with an empty object")
+				}
 			}
 			if bytes.Contains(data, []byte(MockKey)) || (len(key) >= 12 && bytes.Contains(data, []byte(key))) {
 				t.Error("response disclosed a credential")

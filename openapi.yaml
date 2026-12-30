@@ -5,8 +5,10 @@ info:
   description: |
     Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
-    The candidate uses JSON credentials because the documented DayZ REST API only
-    sets Content-Type. Confirm the wire format and fields on a live server before v1.
+    Send credentials in the JSON auth object only. The transport must verify
+    the certificate chain and hostname and refuse redirects. DayZDiag
+    1.30.164484.93 accepted an invalid certificate for another hostname in
+    testing. Never send real credentials directly through that runtime.
   license:
     name: MIT
     identifier: MIT
@@ -35,8 +37,15 @@ paths:
                 summary: Disposable mock credentials
                 externalValue: ./examples/heartbeat.json
       responses:
-        '204':
-          description: Accepted. Empty body.
+        '200':
+          description: Accepted. DayZ requires a nonempty response body.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                maxProperties: 0
+              example: {}
         '400':
           description: Malformed JSON, missing fields, invalid values or unknown fields.
         '401':

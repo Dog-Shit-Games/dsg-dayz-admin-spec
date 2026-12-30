@@ -30,7 +30,7 @@ func main() {
 	var accepted atomic.Int64
 	receiver := heartbeat.Receiver(func() int {
 		n := accepted.Add(1)
-		code := http.StatusNoContent
+		code := http.StatusOK
 		if n <= *failures {
 			code = *status
 		}

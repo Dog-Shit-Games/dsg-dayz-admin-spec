@@ -19,16 +19,18 @@ curl -i -H "Content-Type: application/json" --data-binary @examples/heartbeat.js
 
 | File | Expected result |
 | --- | --- |
-| [heartbeat.json](../examples/heartbeat.json) | 204 with no body |
+| [heartbeat.json](../examples/heartbeat.json) | 200 with `Content-Type: application/json` and `{}` |
 | [bad-key.json](../examples/bad-key.json) | 401 despite a valid schema |
 | [invalid-interval.json](../examples/invalid-interval.json) | 400 for an interval below five seconds |
 
 ## Exercise the mod
 
-For a real mod test use HTTPS. Supply a certificate chain trusted by the game server and a matching private key outside the checkout. Choose an address reachable only from the test network. For example, replace the address and file paths below.
+For a real mod test use HTTPS and the disposable credentials from the fixture. DayZDiag 1.30.164484.93 accepted an invalid certificate for a different hostname. Never use real credentials directly in that runtime. Follow the [transport safety checks](contract.md#transport-safety) before deployment.
+
+The standalone Pre-Alpha mod accepts only the public example pair and a literal HTTPS loopback target. Run this on the same host as DayZ. Supply a test certificate covering the loopback address and its matching private key outside the checkout.
 
 ```sh
-go run ./cmd/mock -listen 192.0.2.10:8443 -cert /path/to/chain.pem -key /path/to/key.pem
+go run ./cmd/mock -listen 127.0.0.1:8443 -cert /path/to/chain.pem -key /path/to/key.pem
 ```
 
 Point the mod at the HTTPS origin matching the certificate, including the port. Use the disposable pair from the valid fixture. Stop and restart the mock to test connection loss. Add `-failures 3 -status 503` to fail the first three valid requests and then recover automatically. Repeat with `-status 429` to simulate throttling. Confirm the game keeps running, attempts slow down and the next fresh snapshot succeeds without a backlog.
