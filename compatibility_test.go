@@ -133,7 +133,12 @@ func runCompatibility(t *testing.T, origin, id, key string, performance bool) st
 		{"repeat", Path, "application/json", good, 200},
 	}
 	if performance {
-		sample := withAuth("performance", key)
+		// Exercise the widened range against external receivers too.
+		sample := variant(func(f fields) {
+			f["sequence_number"] = 2
+			f["capabilities"] = []string{"reports_status", "reports_performance"}
+			f["extensions"] = fields{"performance": fields{"server_fps": 5234}}
+		})
 		missing := variant(func(f fields) { f["capabilities"] = []string{"reports_status", "reports_performance"} })
 		unadvertised := variant(func(f fields) { f["extensions"] = fields{"performance": fields{"server_fps": 42}} })
 		invalid := variant(func(f fields) {
@@ -228,7 +233,7 @@ func checkRetainedState(t *testing.T, performance bool) {
 		if performance {
 			sample, duplicate := <-updates, <-updates
 			if sample.latest.instance != run || sample.latest.sequence != 2 || !sample.latest.hasPerformance ||
-				sample.latest.serverFPS != 42 || sample != duplicate {
+				sample.latest.serverFPS != 5234 || sample != duplicate {
 				t.Fatal("performance sample or repeat changed unexpectedly")
 			}
 		}
