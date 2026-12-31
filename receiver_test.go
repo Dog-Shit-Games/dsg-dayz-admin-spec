@@ -229,18 +229,13 @@ func TestRejectedRequestsDoNotAdvanceOrdering(t *testing.T) {
 func TestPerformance(t *testing.T) {
 	sample := string(fixture(t, "performance"))
 	baseline := string(fixture(t, "heartbeat"))
-	unprovisioned := &Mock{}
-	if status(t, unprovisioned, sample) != 200 || unprovisioned.history.latest.sequence != 2 ||
-		unprovisioned.history.latest.hasPerformance || unprovisioned.history.latest.serverFPS != 0 {
-		t.Fatal("unprovisioned receiver must discard FPS and update baseline")
-	}
 	for _, tc := range []struct {
 		value string
 		fps   int64
 	}{
 		{"0", 0}, {"42", 42}, {"1000", 1000},
 	} {
-		m := &Mock{AcceptPerformance: true}
+		m := &Mock{}
 		body := strings.Replace(sample, `"server_fps": 42`, `"server_fps": `+tc.value, 1)
 		if status(t, m, body) != 200 || !m.history.latest.hasPerformance || m.history.latest.serverFPS != tc.fps {
 			t.Fatal("failed to retain a valid sample")
@@ -258,37 +253,35 @@ func TestPerformance(t *testing.T) {
 
 func TestInvalidPerformance(t *testing.T) {
 	sample := string(fixture(t, "performance"))
-	for _, provisioned := range []bool{false, true} {
-		m := &Mock{AcceptPerformance: provisioned}
-		if status(t, m, sample) != 200 {
-			t.Fatal("initial performance fixture rejected")
-		}
-		before := m.history
-		for _, tc := range []struct{ from, to string }{
-			{"reports_performance", "example_future"},
-			{`"performance"`, `"example_future"`},
-			{`"server_fps": 42`, ""},
-			{`"server_fps"`, `"Server_FPS"`},
-			{`"server_fps":`, `"extra":0,"server_fps":`},
-			{`"server_fps":`, `"server_fps":0,"server_fps":`},
-			{`"server_fps": 42`, `"server_fps": -1`},
-			{`"server_fps": 42`, `"server_fps": 1001`},
-			{`"server_fps": 42`, `"server_fps": 42.0`},
-			{`"server_fps": 42`, `"server_fps": 42e0`},
-			{`"server_fps": 42`, `"server_fps": "42"`},
-			{`"server_fps": 42`, `"server_fps": null`},
-			{`"server_fps": 42`, `"server_fps": true`},
-		} {
-			body := strings.Replace(sample, tc.from, tc.to, 1)
-			if status(t, m, body) != 400 || m.history != before {
-				t.Errorf("failed to reject %q on a repeated sequence", tc.to)
-			}
+	m := &Mock{}
+	if status(t, m, sample) != 200 {
+		t.Fatal("initial performance fixture rejected")
+	}
+	before := m.history
+	for _, tc := range []struct{ from, to string }{
+		{"reports_performance", "example_future"},
+		{`"performance"`, `"example_future"`},
+		{`"server_fps": 42`, ""},
+		{`"server_fps"`, `"Server_FPS"`},
+		{`"server_fps":`, `"extra":0,"server_fps":`},
+		{`"server_fps":`, `"server_fps":0,"server_fps":`},
+		{`"server_fps": 42`, `"server_fps": -1`},
+		{`"server_fps": 42`, `"server_fps": 1001`},
+		{`"server_fps": 42`, `"server_fps": 42.0`},
+		{`"server_fps": 42`, `"server_fps": 42e0`},
+		{`"server_fps": 42`, `"server_fps": "42"`},
+		{`"server_fps": 42`, `"server_fps": null`},
+		{`"server_fps": 42`, `"server_fps": true`},
+	} {
+		body := strings.Replace(sample, tc.from, tc.to, 1)
+		if status(t, m, body) != 400 || m.history != before {
+			t.Errorf("failed to reject %q on a repeated sequence", tc.to)
 		}
 	}
 }
 
 func TestOtherRunCannotOverwritePerformance(t *testing.T) {
-	m := &Mock{AcceptPerformance: true}
+	m := &Mock{}
 	current := string(fixture(t, "performance"))
 	other := strings.Replace(current, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", 1)
 	other = strings.Replace(other, `"server_fps": 42`, `"server_fps": 17`, 1)

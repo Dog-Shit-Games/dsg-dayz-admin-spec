@@ -22,63 +22,83 @@ func optionalBody(t *testing.T, name string, seq int, edit func(fields)) string 
 }
 
 func TestOptionalValidation(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		m := &Mock{AcceptInventory: enabled, AcceptShutdown: enabled}
-		if status(t, m, string(fixture(t, "inventory"))) != 200 {
-			t.Fatal("valid inventory rejected")
+	m := &Mock{}
+	if status(t, m, string(fixture(t, "inventory"))) != 200 {
+		t.Fatal("valid inventory rejected")
+	}
+	before := m.history
+	localConfig := optionalBody(t, "heartbeat", 4, func(f fields) {
+		f["capabilities"] = fields{"performance": true, "inventory": true, "shutdown": true}
+	})
+	if status(t, m, localConfig) != 400 || m.history != before {
+		t.Fatal("local configuration accepted as wire capabilities")
+	}
+	reject := func(body string) {
+		t.Helper()
+		if status(t, m, body) != 400 || m.history != before {
+			t.Errorf("invalid optional report accepted or changed state")
 		}
-		before := m.history
-		reject := func(body string) {
-			t.Helper()
-			if status(t, m, body) != 400 || m.history != before {
-				t.Errorf("invalid optional report accepted or changed state")
-			}
-		}
-		for _, feature := range []string{"inventory", "shutdown"} {
-			reject(optionalBody(t, feature, 3, func(f fields) { delete(f, "extensions") }))
-			reject(optionalBody(t, feature, 3, func(f fields) { f["capabilities"] = []string{"reports_status"} }))
-			reject(optionalBody(t, feature, 3, func(f fields) { f.child("extensions").child(feature)["extra"] = true }))
-		}
-		for _, invalid := range []any{false, nil, 1, "true", fields{}, []any{}} {
-			reject(optionalBody(t, "shutdown", 3, func(f fields) { f.child("extensions").child("shutdown")["mission_finish"] = invalid }))
-		}
-		for _, rev := range []any{0, 4, "1", true, nil, json.Number("1.0"), json.Number("1e0")} {
-			reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["revision"] = rev }))
-		}
-		reject(optionalBody(t, "inventory-reference", 3, nil))
-		names := []string{}
-		for i := 0; i < 33; i++ {
-			names = append(names, fmt.Sprint(i))
-		}
-		for _, mods := range []any{nil, 1, "A", fields{}, []any{false}, []any{nil}, names, []string{"A", "A"}} {
-			reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["mods"] = mods }))
-		}
-		for _, bad := range []string{"", "é", "/path", "C:\\path", "a/b", " a", "a ", "a\n", "_abc", strings.Repeat("x", 65)} {
-			reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["mods"] = []string{bad} }))
-		}
-		names[0] = strings.Repeat("a", 64)
-		if status(t, m, optionalBody(t, "inventory", 4, func(f fields) { f.child("extensions").child("inventory")["mods"] = names[:32] })) != 200 {
-			t.Fatal("valid maximum list rejected")
-		}
+	}
+	for _, feature := range []string{"inventory", "shutdown"} {
+		reject(optionalBody(t, feature, 3, func(f fields) { delete(f, "extensions") }))
+		reject(optionalBody(t, feature, 3, func(f fields) { f["capabilities"] = []string{"reports_status"} }))
+		reject(optionalBody(t, feature, 3, func(f fields) { f.child("extensions").child(feature)["extra"] = true }))
+	}
+	for _, invalid := range []any{false, nil, 1, "true", fields{}, []any{}} {
+		reject(optionalBody(t, "shutdown", 3, func(f fields) { f.child("extensions").child("shutdown")["mission_finish"] = invalid }))
+	}
+	for _, rev := range []any{0, 4, "1", true, nil, json.Number("1.0"), json.Number("1e0")} {
+		reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["revision"] = rev }))
+	}
+	reject(optionalBody(t, "inventory-reference", 3, nil))
+	names := []string{}
+	for i := 0; i < 33; i++ {
+		names = append(names, fmt.Sprint(i))
+	}
+	for _, mods := range []any{nil, 1, "A", fields{}, []any{false}, []any{nil}, names, []string{"A", "A"}} {
+		reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["mods"] = mods }))
+	}
+	for _, bad := range []string{"", "é", "/path", "C:\\path", "a/b", " a", "a ", "a\n", "_abc", strings.Repeat("x", 65)} {
+		reject(optionalBody(t, "inventory", 3, func(f fields) { f.child("extensions").child("inventory")["mods"] = []string{bad} }))
+	}
+	names[0] = strings.Repeat("a", 64)
+	if status(t, m, optionalBody(t, "inventory", 4, func(f fields) { f.child("extensions").child("inventory")["mods"] = names[:32] })) != 200 {
+		t.Fatal("valid maximum list rejected")
 	}
 }
 
-func TestOptionalConsentAndContact(t *testing.T) {
-	combined := optionalBody(t, "shutdown", 5, func(f fields) {
-		f["capabilities"] = []string{"reports_status", "reports_shutdown", "reports_performance", "reports_inventory"}
-		f.child("extensions")["performance"] = fields{"server_fps": 0}
-		f.child("extensions")["inventory"] = fields{"revision": 5, "mods": []string{}}
-	})
+func TestOptionalCapabilitiesAndContact(t *testing.T) {
 	for flags := 0; flags < 8; flags++ {
-		m := &Mock{AcceptInventory: flags&1 != 0, AcceptShutdown: flags&2 != 0, AcceptPerformance: flags&4 != 0}
+		inventory, shutdown, performance := flags&1 != 0, flags&2 != 0, flags&4 != 0
+		combined := optionalBody(t, "heartbeat", 5, func(f fields) {
+			caps := []string{"reports_status"}
+			ext := fields{}
+			if inventory {
+				caps = append(caps, "reports_inventory")
+				ext["inventory"] = fields{"revision": 5, "mods": []string{}}
+			}
+			if shutdown {
+				caps = append(caps, "reports_shutdown")
+				ext["shutdown"] = fields{"mission_finish": true}
+			}
+			if performance {
+				caps = append(caps, "reports_performance")
+				ext["performance"] = fields{"server_fps": 0}
+			}
+			f["capabilities"] = caps
+			if len(ext) != 0 {
+				f["extensions"] = ext
+			}
+		})
+		m := &Mock{}
 		if status(t, m, combined) != 200 {
-			t.Fatal("combined report rejected")
+			t.Fatalf("combined report rejected for flags %d", flags)
 		}
 		h := m.history
 		s := h.latest
-		if s.missionFinish != m.AcceptShutdown || (s.mods != nil) != m.AcceptInventory || (s.inventoryRevision != 0) != m.AcceptInventory ||
-			s.hasPerformance != m.AcceptPerformance || h.currentUntil != h.lastContact.Add(window(s.interval)) {
-			t.Fatal("consent mismatch or shutdown changed expiry")
+		if s.missionFinish != shutdown || (s.mods != nil) != inventory || (s.inventoryRevision != 0) != inventory ||
+			s.hasPerformance != performance || h.currentUntil != h.lastContact.Add(window(s.interval)) {
+			t.Fatalf("reported capabilities or expiry mismatch for flags %d", flags)
 		}
 		if status(t, m, combined) != 200 || status(t, m, string(fixture(t, "inventory"))) != 200 || m.history != h {
 			t.Fatal("stale report changed contact")
@@ -88,7 +108,7 @@ func TestOptionalConsentAndContact(t *testing.T) {
 			t.Fatal("failed report changed state")
 		}
 		m.NextStatus = nil
-		if status(t, m, optionalBody(t, "heartbeat", 6, nil)) != 200 || m.history.latest.missionFinish || m.history.latest.mods != nil {
+		if status(t, m, optionalBody(t, "heartbeat", 6, nil)) != 200 || m.history.latest.missionFinish || m.history.latest.mods != nil || m.history.latest.hasPerformance {
 			t.Fatal("fresh omission failed to clear optional fields")
 		}
 		if status(t, m, combined) != 200 || m.history.latest.missionFinish {
@@ -98,7 +118,7 @@ func TestOptionalConsentAndContact(t *testing.T) {
 }
 
 func TestInventoryRepair(t *testing.T) {
-	m := &Mock{AcceptInventory: true}
+	m := &Mock{}
 	post := func(seq, revision int, mods []string, want string) {
 		t.Helper()
 		body := optionalBody(t, "inventory-reference", seq, func(f fields) {
@@ -131,9 +151,7 @@ func TestInventoryRepair(t *testing.T) {
 	post(11, 11, []string{"D"}, "D")
 	post(15, 11, nil, "D")
 	post(16, 12, []string{"E"}, "unknown")
-	m.AcceptInventory = false
-	post(17, 17, []string{"F"}, "unknown")
-	m.AcceptInventory = true
+	// Sequence 17 was lost. A reference to the unseen list cannot repair it.
 	post(18, 17, nil, "unknown")
 	post(20, 17, []string{"F"}, "F")
 	if status(t, m, string(fixture(t, "legacy/heartbeat"))) != 200 || m.history.latest.mods != nil {
@@ -143,7 +161,7 @@ func TestInventoryRepair(t *testing.T) {
 }
 
 func TestInventorySwitch(t *testing.T) {
-	m := &Mock{AcceptInventory: true, AcceptShutdown: true}
+	m := &Mock{}
 	if status(t, m, string(fixture(t, "inventory"))) != 200 {
 		t.Fatal("initial report rejected")
 	}

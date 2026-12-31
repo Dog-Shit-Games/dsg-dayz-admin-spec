@@ -32,12 +32,12 @@ func TestCompatibility(t *testing.T) {
 	origin := os.Getenv("DSG_CHECK_URL")
 	mode := os.Getenv("DSG_CHECK_PERFORMANCE")
 	if mode != "" && mode != "1" {
-		t.Fatal("set DSG_CHECK_PERFORMANCE=1 only for a provisioned performance test or leave it unset")
+		t.Fatal("set DSG_CHECK_PERFORMANCE=1 only for a performance test or leave it unset")
 	}
 	performance := mode == "1"
 	id, key := MockID, MockKey
 	if origin == "" {
-		srv := httptest.NewServer(&Mock{AcceptPerformance: performance})
+		srv := httptest.NewServer(&Mock{})
 		defer srv.Close()
 		origin = srv.URL
 	} else {
@@ -198,7 +198,7 @@ func TestCompatibilityRetainedState(t *testing.T) {
 }
 
 func checkRetainedState(t *testing.T, performance bool) {
-	m := &Mock{AcceptPerformance: performance}
+	m := &Mock{}
 	acks := 7
 	if performance {
 		acks += 2
