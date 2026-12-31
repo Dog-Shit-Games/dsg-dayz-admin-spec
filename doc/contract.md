@@ -94,7 +94,9 @@ The configured interval stays in the range 5â€“3,600 seconds during failure
 
 ## Compatibility
 
-`0.2.0-pre.4` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
+`0.2.0-pre.5` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
+
+Upgrade receivers to `0.2.0-pre.5` before enabling FPS on updated agents. Earlier receivers can reject the entire heartbeat above 1000 FPS. Older agents remain compatible.
 
 Starting with `0.2.0-pre.4`, receivers automatically process supported telemetry, including valid reports from older agents. Review older clients before upgrading the receiver. Disable any unwanted reporting at its source. To migrate the DayZ mod, replace the previous text grants with [local JSON options](registry.md#client-configuration). Existing profiles without those options keep sending baseline status. Inventory now exposes eligible names beyond any previous allowlist. Remove obsolete grants to prevent accidental reuse on rollback.
 

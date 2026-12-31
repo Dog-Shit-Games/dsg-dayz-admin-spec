@@ -1,6 +1,10 @@
 # Change log
 
-## 0.2.0-pre.4 (candidate)
+## 0.2.0-pre.5 (candidate)
+
+- Accept server FPS across the full non-negative signed 32-bit range. Upgrade receivers before agents that report more than 1000 FPS.
+
+## 0.2.0-pre.4
 
 - Enable optional telemetry through [client configuration](doc/registry.md#client-configuration). Receivers automatically process supported pairs on fresh authenticated reports. Review clients before upgrading. The heartbeat format is unchanged.
 - Report the first 32 distinct eligible mod names in engine order. Enabling inventory may now expose previously excluded private names.

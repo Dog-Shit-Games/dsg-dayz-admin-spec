@@ -233,7 +233,7 @@ func TestPerformance(t *testing.T) {
 		value string
 		fps   int64
 	}{
-		{"0", 0}, {"42", 42}, {"1000", 1000},
+		{"0", 0}, {"42", 42}, {"1000", 1000}, {"1001", 1001}, {"5234", 5234}, {"2147483647", 2147483647},
 	} {
 		m := &Mock{}
 		body := strings.Replace(sample, `"server_fps": 42`, `"server_fps": `+tc.value, 1)
@@ -266,7 +266,7 @@ func TestInvalidPerformance(t *testing.T) {
 		{`"server_fps":`, `"extra":0,"server_fps":`},
 		{`"server_fps":`, `"server_fps":0,"server_fps":`},
 		{`"server_fps": 42`, `"server_fps": -1`},
-		{`"server_fps": 42`, `"server_fps": 1001`},
+		{`"server_fps": 42`, `"server_fps": 2147483648`},
 		{`"server_fps": 42`, `"server_fps": 42.0`},
 		{`"server_fps": 42`, `"server_fps": 42e0`},
 		{`"server_fps": 42`, `"server_fps": "42"`},
