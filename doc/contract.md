@@ -1,6 +1,6 @@
 # Implement a heartbeat receiver
 
-The operator chooses a backend and gives each game server a separate credential pair. Generate a random UUID and a high-entropy opaque key for each server. Provide the operator with `api_url` (the HTTPS origin), `client_id` and `api_key` for the mod's `$profile:DSGAdmin/config.json`. Store a key verifier and support rotation and revocation. The protocol has no dependency on a particular login or account system.
+The operator chooses a backend and gives each game server a separate credential pair. Generate a random UUID and a high-entropy opaque key for each server. Provide the operator with `api_url` (the HTTP or HTTPS origin), `client_id` and `api_key` for the mod's `$profile:DSGAdmin/config.json`. Store a key verifier and support rotation and revocation. The protocol has no dependency on a particular login or account system.
 
 The operator controls the destination and can switch to an independent implementation. Send reports only to the configured origin. Never fall back to a vendor endpoint, discover another receiver or contact a registry. A valid report needs no DSG account, proprietary library or secondary service.
 
@@ -8,7 +8,11 @@ The operator controls the destination and can switch to an independent implement
 
 **Never send a real key directly through DayZDiag 1.30.164484.93.** A live test with disposable credentials accepted an invalid certificate for the wrong hostname. An HTTPS URL alone does not establish that this runtime authenticated the receiver.
 
-Use a transport that checks the certificate chain, matches the configured hostname and refuses redirects before sending real credentials. Confirm rejection of untrusted certificates and name mismatches with disposable credentials on the intended installation. If these checks fail or remain unverified, keep real credentials out of the mod and use only disposable test data. Never disable certificate checks.
+The operator can explicitly choose HTTP or HTTPS for baseline reports and all three optional features. TLS support is optional for both reporters and receivers. Never follow redirects or switch schemes automatically.
+
+HTTP exposes the client ID, API key and complete report, including any approved mod names. Anyone on the network path could read or change the traffic and reuse the key. We recommend reserving HTTP for isolated, trusted paths and using verified HTTPS on public or untrusted networks.
+
+For HTTPS, we recommend verifying the certificate chain and configured hostname. Confirm rejection of untrusted certificates and name mismatches with disposable credentials on the intended installation. If these checks fail or remain unverified, use only disposable test data on that transport. Never disable certificate checks.
 
 ## Build the report
 
@@ -27,11 +31,11 @@ Send a complete [current snapshot](../examples/heartbeat.json) on each attempt. 
 
 Never include player identifiers, remote commands or tenant IDs. Validate all fields even on stale reports. Never depend on optional capabilities or extension contents to interpret the baseline snapshot.
 
-Leave each feature off unless explicitly negotiated for this HTTPS origin and registration. Pair each advertised capability with its corresponding object. See [server FPS](registry.md#server-performance), [approved mod inventory](registry.md#approved-mod-inventory) and [mission finish](registry.md#mission-finish). Never use an extra request, retry or acknowledgment to discover support.
+Leave each feature off unless explicitly negotiated for this exact HTTP or HTTPS origin and registration. Pair each advertised capability with its corresponding object. See [server FPS](registry.md#server-performance), [approved mod inventory](registry.md#approved-mod-inventory) and [mission finish](registry.md#mission-finish). Never use an extra request, retry or acknowledgment to discover support.
 
 ## Receive a snapshot
 
-1. Accept `POST /api/v1/heartbeat` over trusted HTTPS with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
+1. Accept `POST /api/v1/heartbeat` at the configured HTTP or HTTPS origin with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
 2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Enforce [recognized extension schemas and pairing](registry.md#independent-permissions). Discard unknown extension contents without logging or storing them.
 3. Authenticate the pair and resolve the server and owner from it. Never put secrets in URLs, logs or responses. Disable body logging at the proxy and application. Treat display fields as untrusted text.
 4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Retain the current performance reading only with receiver consent. Clear it on any fresh baseline-only or legacy replacement. Errors and stale reports leave the snapshot unchanged.
@@ -95,7 +99,7 @@ The configured interval stays in the range 5â€“3,600 seconds during failure
 Before upgrading, migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown`. Candidate `0.2.0-pre.2` treated these names as unknown. If upgrading from `0.2.0-pre.1`, also check `reports_performance` and `extensions.performance`. Current receivers validate every recognized pair even when collection is disabled. Other unknown names retain their previous behavior. Disable affected features before rolling back.
 
 1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on repeated or lower retained sequences.
-2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Use disposable test data until the [transport requirements](#transport-safety) are met.
+2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Review the [transport recommendations](#transport-safety) and test with disposable data.
 3. **Roll back reporters first if needed.** Dual readers still accept exact legacy reports. Keep them deployed until no new reporters depend on them. Announce any future retirement of the legacy shape before removing it.
 
 [Bohemia's REST API](https://github.com/BohemiaInteractive/DayZ-Script-Diff/blob/806f1085c4f350b96ea2adfb314d16738f634659/scripts/3_game/http/restapi.c#L108-L128) documents setting Content-Type. The DayZDiag probe confirmed that `SetHeader` only sets Content-Type. Keep authentication in the JSON body.

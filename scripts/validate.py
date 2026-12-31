@@ -9,6 +9,10 @@ from openapi_spec_validator import validate
 root = Path(__file__).resolve().parents[1]
 spec = yaml.safe_load((root / "openapi.yaml").read_text(encoding="utf-8"))
 validate(spec)
+if [server["url"] for server in spec["servers"]] != [
+    "https://admin.example.com", "http://127.0.0.1:8080"
+]:
+    raise SystemExit("Keep HTTPS first and include the local HTTP mock example")
 operation = spec["paths"]["/api/v1/heartbeat"]["post"]
 ack = operation["responses"]["200"]["content"]["application/json"]
 ack_schema = Draft202012Validator(ack["schema"])

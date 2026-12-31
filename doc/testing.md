@@ -13,7 +13,7 @@ The disposable mock listens on `127.0.0.1:8080`. It accepts only the public exam
 
 Start the mock with `-performance` to provision its disposable registration for in-memory FPS retention. Without this flag it validates the recognized pair and discards the reading. Restart without the flag to withdraw permission and clear state. The [performance example](../examples/performance.json) uses synthetic data and sequence 2 for the same run as the baseline fixture. Post it in place of `heartbeat.json` after the first report and expect HTTP 200 with `{}` in either mode.
 
-Add `-inventory` or `-shutdown` independently to retain approved names or a mission finish indication for the mock registration. Both default off. Restart without a flag to withdraw that permission. Use only synthetic fixtures for plain HTTP loopback checks. Provision real reporter features separately over trusted HTTPS.
+Add `-inventory` or `-shutdown` independently to retain approved names or a mission finish indication for the mock registration. Both default off. Restart without a flag to withdraw that permission. Use synthetic fixtures and disposable credentials for mock checks. Provision each feature separately for the configured HTTP or HTTPS origin and registration.
 
 After sequence 2, submit [inventory](../examples/inventory.json), [reference](../examples/inventory-reference.json) and [shutdown](../examples/shutdown.json) in order. Each returns HTTP 200 with `{}`. Verify the in-memory list survives the reference only when enabled, then clears on the final report. The finish indicator requires its own permission and leaves the standard contact deadline intact. The [optional feature tests](../optional_test.go) exercise loss, run changes, conflicting revisions, repairs, invalid payloads and all eight combinations of receiver permissions. The external compatibility suite sends neither of these new features.
 
@@ -33,12 +33,12 @@ The same filenames under [legacy/](../examples/legacy/) exercise the original fo
 
 ## Exercise the mod
 
-For a real mod test use HTTPS and the disposable credentials from the fixture. DayZDiag 1.30.164484.93 accepted an invalid certificate for a different hostname. Never use real credentials directly in that runtime. Follow the [transport safety checks](contract.md#transport-safety) before deployment.
+For HTTP testing, use `http://127.0.0.1:8080` and the disposable fixture pair with the mock above. Enable each feature independently. To isolate a scheme change, restart the mock with the same feature flags and TLS on the **same** host and port. Change only the scheme to `https://127.0.0.1:8080` without editing the grants. Verify that no optional fields are sent until the new origin is explicitly approved. Repeat in the opposite direction. Test a different registration separately with a receiver that supports it. HTTP exposes the entire report and credentials. DayZDiag 1.30.164484.93 accepted an invalid certificate for a different hostname. Never use real credentials directly in that runtime. Review the [transport recommendations](contract.md#transport-safety) before deployment.
 
-Use the public example pair and a literal HTTPS loopback target. Run this on the same host as DayZ. Supply a test certificate covering the loopback address and its matching private key outside the checkout.
+For HTTPS testing, use the public example pair and a literal HTTPS loopback target. Run this on the same host as DayZ. Supply a test certificate covering the loopback address and its matching private key outside the checkout.
 
 ```sh
-go run ./cmd/mock -listen 127.0.0.1:8443 -cert /path/to/chain.pem -key /path/to/key.pem
+go run ./cmd/mock -listen 127.0.0.1:8080 -cert /path/to/chain.pem -key /path/to/key.pem
 ```
 
 Point the mod at the HTTPS origin matching the certificate, including the port. Use the disposable pair from the valid fixture. Stop and restart the mock to test connection loss. Add `-failures 3 -status 503` to fail the first three valid requests and then recover automatically. Repeat with `-status 429` to simulate throttling. Confirm the game keeps running, attempts slow down and the next fresh snapshot succeeds without a backlog.
@@ -53,7 +53,7 @@ go test -count=1 -v -run '^TestCompatibility$' .
 Remove-Item Env:DSG_CHECK_URL
 ```
 
-For a different backend, use HTTPS with a trusted certificate. Set `DSG_CHECK_ID` and `DSG_CHECK_KEY` through the environment with a disposable pair provisioned by that backend. Never commit it. Clear all three variables after testing. The suite refuses redirects and allows plain HTTP only on numeric loopback addresses with the mock pair.
+The external test harness limits custom credentials to HTTPS with a trusted certificate. This safeguard applies only to the harness. HTTP implementations can run the fixture checks above. Set `DSG_CHECK_ID` and `DSG_CHECK_KEY` through the environment with a disposable pair provisioned by that backend. Never commit it. Clear all three variables after testing. The suite refuses redirects and allows plain HTTP only on numeric loopback addresses with the mock pair. These test-tool limits impose no restriction on configured HTTP origins in the protocol.
 
 Use an isolated server record. Each default invocation generates one UUID v4 for the structured cases and sends 19 requests, including a rejection case that copies the registration ID into `instance_id`. Use a v4 registration to exercise the cross-field check independently of UUID format. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
 
