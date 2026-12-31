@@ -1,0 +1,32 @@
+{
+  "auth": {
+    "client_id": "11111111-1111-4111-8111-111111111111",
+    "api_key": "example-only-do-not-use-in-production"
+  },
+  "instance_id": "22222222-2222-4222-8222-222222222222",
+  "sequence_number": 5,
+  "capabilities": [
+    "reports_status",
+    "reports_shutdown"
+  ],
+  "agent": {
+    "name": "example-reporter",
+    "version": "1.0"
+  },
+  "server": {
+    "name": "DSG Chernarus #1",
+    "game_version": "1.xx",
+    "map": "chernarusplus",
+    "max_players": 60
+  },
+  "status": {
+    "uptime_seconds": 3881,
+    "player_count": 12,
+    "heartbeat_interval_seconds": 15
+  },
+  "extensions": {
+    "shutdown": {
+      "mission_finish": true
+    }
+  }
+}

@@ -13,6 +13,10 @@ The disposable mock listens on `127.0.0.1:8080`. It accepts only the public exam
 
 Start the mock with `-performance` to provision its disposable registration for in-memory FPS retention. Without this flag it validates the recognized pair and discards the reading. Restart without the flag to withdraw permission and clear state. The [performance example](../examples/performance.json) uses synthetic data and sequence 2 for the same run as the baseline fixture. Post it in place of `heartbeat.json` after the first report and expect HTTP 200 with `{}` in either mode.
 
+Add `-inventory` or `-shutdown` independently to retain approved names or a mission finish indication for the mock registration. Both default off. Restart without a flag to withdraw that permission. Use only synthetic fixtures for plain HTTP loopback checks. Provision real reporter features separately over trusted HTTPS.
+
+After sequence 2, submit [inventory](../examples/inventory.json), [reference](../examples/inventory-reference.json) and [shutdown](../examples/shutdown.json) in order. Each returns HTTP 200 with `{}`. Verify the in-memory list survives the reference only when enabled, then clears on the final report. The finish indicator requires its own permission and leaves the standard contact deadline intact. The [optional feature tests](../optional_test.go) exercise loss, run changes, conflicting revisions, repairs, invalid payloads and all eight combinations of receiver permissions. The external compatibility suite sends neither of these new features.
+
 In another terminal run the following from the same directory. On Windows use `curl.exe`.
 
 ```sh
@@ -31,7 +35,7 @@ The same filenames under [legacy/](../examples/legacy/) exercise the original fo
 
 For a real mod test use HTTPS and the disposable credentials from the fixture. DayZDiag 1.30.164484.93 accepted an invalid certificate for a different hostname. Never use real credentials directly in that runtime. Follow the [transport safety checks](contract.md#transport-safety) before deployment.
 
-The standalone Pre-Alpha mod accepts only the public example pair and a literal HTTPS loopback target. Run this on the same host as DayZ. Supply a test certificate covering the loopback address and its matching private key outside the checkout.
+Use the public example pair and a literal HTTPS loopback target. Run this on the same host as DayZ. Supply a test certificate covering the loopback address and its matching private key outside the checkout.
 
 ```sh
 go run ./cmd/mock -listen 127.0.0.1:8443 -cert /path/to/chain.pem -key /path/to/key.pem
@@ -72,6 +76,8 @@ HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state w
 Run the suite twice without clearing the registration. After each invocation the snapshot must show a distinct structured run at sequence 3. On the second invocation sequence 1 is provisional. Its repeat cannot confirm it. By default sequence 3 confirms the switch and neither the repeat nor the lower sequence can refresh its receipt time.
 
 With performance enabled, sequence 2 confirms a switched run. Verify the latest value is 42, the repeat does not refresh contact, malformed reports cannot change state and sequence 3 removes the measurement. Check that receiver withdrawal immediately clears the sample and prevents retention. When the reporter opts out, verify its next request omits both fields. Compare the same host under similar player load with reporting disabled, healthy and during an extended outage. Record FPS, frame times, CPU, memory, retry volume, log growth and shutdown behavior. The mock cannot establish DayZ measurement availability or overhead.
+
+On the dedicated server compare approved names against the actual runtime list. Verify no unapproved metadata leaves the host. Drop a full report and confirm a later full repairs it. Disable inventory, remove a grant and simulate unavailability. Check omission, cache clearing and a new revision when reporting resumes. Exercise mission finish with an idle and a busy transport, during an outage and with a delayed callback. Confirm at most one idle final attempt, no retry, no overlapping calls and no shutdown delay.
 
 Separately verify immediate revocation and that malformed, unauthorized, throttled and failed requests leave state unchanged. Confirm discarded extension data never appears in logs or storage. Run fault and recovery checks in a controlled environment.
 

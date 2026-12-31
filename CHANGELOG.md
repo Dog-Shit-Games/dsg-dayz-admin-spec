@@ -1,6 +1,12 @@
 # Change log
 
-## 0.2.0-pre.2 (candidate)
+## 0.2.0-pre.3 (candidate)
+
+- Add independently provisioned [approved mod inventory](doc/registry.md#approved-mod-inventory) and a [best-effort mission finish indication](doc/registry.md#mission-finish). Both are off by default. Keep the FPS, baseline and legacy rules, contact expiry, ordering and acknowledgment unchanged.
+- Migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown` before upgrading. Receivers now validate both pairs even when retention is disabled.
+- Add synthetic fixtures and independent `-inventory` and `-shutdown` mock flags. Keep the external compatibility suite unchanged.
+
+## 0.2.0-pre.2
 
 - Register [optional server performance](doc/registry.md#server-performance) with explicit per-destination provisioning. Send `reports_performance` and the bounded `extensions.performance.server_fps` together or omit both.
 - Before upgrading a receiver, migrate private uses of either new name. Pre.1 accepted them independently with arbitrary extension object contents. Pre.2 validates the pair even when collection is off. Unrelated unknown vocabulary, baseline and legacy reports, transport, ordering, size limits and acknowledgments are unchanged.

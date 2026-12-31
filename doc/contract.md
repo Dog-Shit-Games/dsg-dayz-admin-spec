@@ -23,16 +23,16 @@ Send a complete [current snapshot](../examples/heartbeat.json) on each attempt. 
 | `agent` | Reporting software's `name` and `version`. Both are nonblank strings up to 64 characters. Independent agents use their own names. |
 | `server` | Display `name`, `game_version`, `map` and `max_players`. |
 | `status` | `uptime_seconds`, aggregate `player_count` and configured `heartbeat_interval_seconds`. |
-| `extensions` | Optional map of named JSON objects. Omit it when unused. [Server FPS](registry.md#server-performance) requires both receiver provisioning and local operator consent. |
+| `extensions` | Optional map of named JSON objects. Omit it when unused. [Each optional feature](registry.md#independent-permissions) requires separate receiver provisioning and local operator consent. |
 
 Never include player identifiers, remote commands or tenant IDs. Validate all fields even on stale reports. Never depend on optional capabilities or extension contents to interpret the baseline snapshot.
 
-Leave performance off unless explicitly negotiated for this origin and registration. When enabled and measured, send `reports_performance` and `extensions.performance.server_fps` in the same snapshot. Otherwise omit both. Never use an extra request, retry or acknowledgment to discover support.
+Leave each feature off unless explicitly negotiated for this HTTPS origin and registration. Pair each advertised capability with its corresponding object. See [server FPS](registry.md#server-performance), [approved mod inventory](registry.md#approved-mod-inventory) and [mission finish](registry.md#mission-finish). Never use an extra request, retry or acknowledgment to discover support.
 
 ## Receive a snapshot
 
 1. Accept `POST /api/v1/heartbeat` over trusted HTTPS with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
-2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Enforce [recognized extension schemas and pairing](registry.md#measurement-and-validation). Discard unknown extension contents without logging or storing them.
+2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Enforce [recognized extension schemas and pairing](registry.md#independent-permissions). Discard unknown extension contents without logging or storing them.
 3. Authenticate the pair and resolve the server and owner from it. Never put secrets in URLs, logs or responses. Disable body logging at the proxy and application. Treat display fields as untrusted text.
 4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Retain the current performance reading only with receiver consent. Clear it on any fresh baseline-only or legacy replacement. Errors and stale reports leave the snapshot unchanged.
 5. For every successful acknowledgment return **HTTP 200**, `Content-Type: application/json` and `{}`. This is the only success body. It confirms receipt even when the snapshot did not advance.
@@ -90,9 +90,9 @@ The configured interval stays in the range 5â€“3,600 seconds during failure
 
 ## Compatibility
 
-`0.2.0-pre.2` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
+`0.2.0-pre.3` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
 
-Before upgrading a receiver, check for private uses of `reports_performance` or `extensions.performance`. The `0.2.0-pre.1` envelope allowed these names independently with arbitrary object contents. Rename or remove conflicting private fields first. A receiver recognizing the new schema validates both together even when collection is disabled. Other unknown names retain their previous behavior. Disable performance reporting before rolling a receiver back.
+Before upgrading, migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown`. Candidate `0.2.0-pre.2` treated these names as unknown. If upgrading from `0.2.0-pre.1`, also check `reports_performance` and `extensions.performance`. Current receivers validate every recognized pair even when collection is disabled. Other unknown names retain their previous behavior. Disable affected features before rolling back.
 
 1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on repeated or lower retained sequences.
 2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Use disposable test data until the [transport requirements](#transport-safety) are met.
