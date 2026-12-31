@@ -24,6 +24,8 @@ type snapshot struct {
 	agent, version                      string
 	name, game, world                   string
 	capacity, players, uptime, interval int64
+	serverFPS                           int64
+	hasPerformance                      bool
 }
 
 func parseReport(f fields) (snapshot, bool) {
@@ -49,9 +51,17 @@ func parseReport(f fields) (snapshot, bool) {
 				}
 			}
 		}
+		performance := f.child("extensions").child("performance")
+		if performance != nil {
+			s.serverFPS = performance.integer("server_fps")
+			if len(performance) != 1 || s.serverFPS < 0 || s.serverFPS > 1000 {
+				return snapshot{}, false
+			}
+			s.hasPerformance = true
+		}
 		s.instance, s.sequence = f.text("instance_id"), f.integer("sequence_number")
 		if len(f) != expected || !instancePattern.MatchString(s.instance) || s.instance == f.child("auth").text("client_id") ||
-			s.sequence < 1 || s.sequence > 2147483647 || !validCapabilities(f["capabilities"]) {
+			s.sequence < 1 || s.sequence > 2147483647 || !validCapabilities(f["capabilities"], s.hasPerformance) {
 			return snapshot{}, false
 		}
 		agent := f.child("agent")
@@ -81,7 +91,7 @@ func parseReport(f fields) (snapshot, bool) {
 	return s, true
 }
 
-func validCapabilities(raw any) bool {
+func validCapabilities(raw any, hasPerformance bool) bool {
 	list, ok := raw.([]any)
 	if !ok || len(list) < 1 || len(list) > 32 {
 		return false
@@ -94,7 +104,7 @@ func validCapabilities(raw any) bool {
 		}
 		seen[name] = true
 	}
-	return seen["reports_status"]
+	return seen["reports_status"] && seen["reports_performance"] == hasPerformance
 }
 
 type fields map[string]any

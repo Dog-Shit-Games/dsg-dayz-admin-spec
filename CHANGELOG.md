@@ -1,6 +1,12 @@
 # Change log
 
-## 0.2.0-pre.1 (candidate)
+## 0.2.0-pre.2 (candidate)
+
+- Register [optional server performance](doc/registry.md#server-performance) with explicit per-destination provisioning. Send `reports_performance` and the bounded `extensions.performance.server_fps` together or omit both.
+- Before upgrading a receiver, migrate private uses of either new name. Pre.1 accepted them independently with arbitrary extension object contents. Pre.2 validates the pair even when collection is off. Unrelated unknown vocabulary, baseline and legacy reports, transport, ordering, size limits and acknowledgments are unchanged.
+- Add a synthetic [example](examples/performance.json), mock opt-in and optional compatibility cases. The default external test remains baseline-only.
+
+## 0.2.0-pre.1
 
 - Upgrade receivers first. During migration the same endpoint accepts either the exact legacy body or the new report. Mixed shapes fail validation. See [migration and rollback](doc/contract.md#compatibility).
 - Group agent, server and status fields. Require a per-run UUID v4, an attempt sequence and the `reports_status` capability. Keep the existing credentials, route, 8,192-byte limit and HTTP 200 `{}` acknowledgment.

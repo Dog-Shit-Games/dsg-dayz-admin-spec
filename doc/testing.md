@@ -11,6 +11,8 @@ go run ./cmd/mock
 
 The disposable mock listens on `127.0.0.1:8080`. It accepts only the public example pair, keeps one latest snapshot and up to eight run watermarks in memory and prints an attempt count, status and fixed outcome for valid reports. Restarting clears all state. It never logs request bodies, keys or extension contents. It is a test fixture. Never configure a real server with its credentials.
 
+Start the mock with `-performance` to provision its disposable registration for in-memory FPS retention. Without this flag it validates the recognized pair and discards the reading. Restart without the flag to withdraw permission and clear state. The [performance example](../examples/performance.json) uses synthetic data and sequence 2 for the same run as the baseline fixture. Post it in place of `heartbeat.json` after the first report and expect HTTP 200 with `{}` in either mode.
+
 In another terminal run the following from the same directory. On Windows use `curl.exe`.
 
 ```sh
@@ -49,7 +51,9 @@ Remove-Item Env:DSG_CHECK_URL
 
 For a different backend, use HTTPS with a trusted certificate. Set `DSG_CHECK_ID` and `DSG_CHECK_KEY` through the environment with a disposable pair provisioned by that backend. Never commit it. Clear all three variables after testing. The suite refuses redirects and allows plain HTTP only on numeric loopback addresses with the mock pair.
 
-Use an isolated server record. Each invocation generates one UUID v4 for the structured cases and sends 19 requests, including a rejection case that copies the registration ID into `instance_id`. Use a v4 registration to exercise the cross-field check independently of UUID format. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
+Use an isolated server record. Each default invocation generates one UUID v4 for the structured cases and sends 19 requests, including a rejection case that copies the registration ID into `instance_id`. Use a v4 registration to exercise the cross-field check independently of UUID format. Allow this burst on the isolated target. It exercises both shapes, repeated and delayed attempts, gaps, future vocabulary, bad credentials, invalid intervals, a mixed report, a missing baseline, duplicate nested names, malformed JSON, excessive size, wrong media type and an unknown route version.
+
+For an extension-aware test registration, explicitly provision acceptance first. Set `DSG_CHECK_PERFORMANCE=1` only for that test invocation and clear it before changing destinations. This mode sends **24** requests. Between sequences 1 and 3 it sends a valid sample at 2, repeats it and expects HTTP 400 for the missing extension, missing capability and out-of-range FPS cases. The default **19** requests never send performance fields or require support for them. Use the default for independent status-only backends.
 
 HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state with a controlled clock and disposable credentials. The [mock ordering tests](../history_test.go) show the same cases without requiring an administration API.
 
@@ -65,7 +69,9 @@ HTTP 200 alone cannot demonstrate ordering. Observe the receiver's local state w
 | B repeats 5 after the legacy report | Acknowledge without replacing the displayed legacy snapshot. |
 | B sends 6 | B's snapshot becomes current again. |
 
-Run the suite twice without clearing the registration. After each invocation the snapshot must show a distinct structured run at sequence 3. On the second invocation sequence 1 is provisional. Its repeat cannot confirm it. Sequence 3 confirms the switch and neither the repeat nor the lower sequence can refresh its receipt time.
+Run the suite twice without clearing the registration. After each invocation the snapshot must show a distinct structured run at sequence 3. On the second invocation sequence 1 is provisional. Its repeat cannot confirm it. By default sequence 3 confirms the switch and neither the repeat nor the lower sequence can refresh its receipt time.
+
+With performance enabled, sequence 2 confirms a switched run. Verify the latest value is 42, the repeat does not refresh contact, malformed reports cannot change state and sequence 3 removes the measurement. Check that receiver withdrawal immediately clears the sample and prevents retention. When the reporter opts out, verify its next request omits both fields. Compare the same host under similar player load with reporting disabled, healthy and during an extended outage. Record FPS, frame times, CPU, memory, retry volume, log growth and shutdown behavior. The mock cannot establish DayZ measurement availability or overhead.
 
 Separately verify immediate revocation and that malformed, unauthorized, throttled and failed requests leave state unchanged. Confirm discarded extension data never appears in logs or storage. Run fault and recovery checks in a controlled environment.
 

@@ -22,6 +22,9 @@ const (
 // Mock models a single disposable credential pair. Configure callbacks before
 // use. They can be called concurrently, and never receive a request body.
 type Mock struct {
+	// AcceptPerformance opts this registration into retaining the latest FPS
+	// sample. Recognized fields are always validated, even when discarded.
+	AcceptPerformance bool
 	// NextStatus can simulate a fault before a valid request changes state.
 	NextStatus func() int
 	// Observe receives a fixed, non-sensitive outcome after each HTTP 200.
@@ -42,6 +45,9 @@ func (m *Mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status = m.NextStatus()
 	}
 	if status == http.StatusOK {
+		if !m.AcceptPerformance {
+			snapshot.hasPerformance, snapshot.serverFPS = false, 0
+		}
 		m.mu.Lock()
 		result := m.history.record(snapshot, time.Now())
 		m.mu.Unlock()

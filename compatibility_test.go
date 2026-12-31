@@ -30,9 +30,14 @@ func fixture(t *testing.T, name string) []byte {
 // Explicitly target a test deployment with DSG_CHECK_URL and disposable keys.
 func TestCompatibility(t *testing.T) {
 	origin := os.Getenv("DSG_CHECK_URL")
+	mode := os.Getenv("DSG_CHECK_PERFORMANCE")
+	if mode != "" && mode != "1" {
+		t.Fatal("set DSG_CHECK_PERFORMANCE=1 only for a provisioned performance test or leave it unset")
+	}
+	performance := mode == "1"
 	id, key := MockID, MockKey
 	if origin == "" {
-		srv := httptest.NewServer(Receiver(nil))
+		srv := httptest.NewServer(&Mock{AcceptPerformance: performance})
 		defer srv.Close()
 		origin = srv.URL
 	} else {
@@ -54,10 +59,10 @@ func TestCompatibility(t *testing.T) {
 		}
 	}
 
-	runCompatibility(t, origin, id, key)
+	runCompatibility(t, origin, id, key, performance)
 }
 
-func runCompatibility(t *testing.T, origin, id, key string) string {
+func runCompatibility(t *testing.T, origin, id, key string, performance bool) string {
 	t.Helper()
 	var b [16]byte
 	rand.Read(b[:])
@@ -114,18 +119,37 @@ func runCompatibility(t *testing.T, origin, id, key string) string {
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	for _, tc := range []struct {
+	type testCase struct {
 		name, path, media string
 		body              []byte
 		want              int
-	}{
+	}
+	cases := []testCase{
 		{"legacy", Path, "application/json", legacy, 200},
 		{"legacy repeat", Path, "application/json", legacy, 200},
 		{"legacy bad key", Path, "application/json", withAuth("legacy/bad-key", incorrect), 401},
 		{"legacy bad interval", Path, "application/json", withAuth("legacy/invalid-interval", key), 400},
 		{"valid", Path, "application/json", good, 200},
 		{"repeat", Path, "application/json", good, 200},
-		{"gap and unknown vocabulary", Path, "application/json", gap, 200},
+	}
+	if performance {
+		sample := withAuth("performance", key)
+		missing := variant(func(f fields) { f["capabilities"] = []string{"reports_status", "reports_performance"} })
+		unadvertised := variant(func(f fields) { f["extensions"] = fields{"performance": fields{"server_fps": 42}} })
+		invalid := variant(func(f fields) {
+			f["capabilities"] = []string{"reports_status", "reports_performance"}
+			f["extensions"] = fields{"performance": fields{"server_fps": 1001}}
+		})
+		cases = append(cases,
+			testCase{"performance", Path, "application/json", sample, 200},
+			testCase{"repeat performance", Path, "application/json", sample, 200},
+			testCase{"missing performance", Path, "application/json", missing, 400},
+			testCase{"unadvertised performance", Path, "application/json", unadvertised, 400},
+			testCase{"invalid FPS", Path, "application/json", invalid, 400},
+		)
+	}
+	cases = append(cases, []testCase{
+		{"sequence three and unknown vocabulary", Path, "application/json", gap, 200},
 		{"repeat gap", Path, "application/json", gap, 200},
 		{"stale", Path, "application/json", good, 200},
 		{"registration as run", Path, "application/json", variant(func(f fields) { f["instance_id"] = id }), 400},
@@ -138,7 +162,8 @@ func runCompatibility(t *testing.T, origin, id, key string) string {
 		{"oversize", Path, "application/json", bytes.Repeat([]byte(" "), 8193), 413},
 		{"wrong media", Path, "text/plain", []byte("{}"), 415},
 		{"unsupported version", "/api/v999/heartbeat", "application/json", []byte("{}"), 404},
-	} {
+	}...)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, err := client.Post(origin+tc.path, tc.media, bytes.NewReader(tc.body))
 			if err != nil {
@@ -168,7 +193,16 @@ func runCompatibility(t *testing.T, origin, id, key string) string {
 }
 
 func TestCompatibilityRetainedState(t *testing.T) {
-	m := &Mock{}
+	t.Run("baseline", func(t *testing.T) { checkRetainedState(t, false) })
+	t.Run("performance", func(t *testing.T) { checkRetainedState(t, true) })
+}
+
+func checkRetainedState(t *testing.T, performance bool) {
+	m := &Mock{AcceptPerformance: performance}
+	acks := 7
+	if performance {
+		acks += 2
+	}
 	updates := make(chan history, 32)
 	m.Observe = func(Outcome) {
 		m.mu.Lock()
@@ -179,20 +213,29 @@ func TestCompatibilityRetainedState(t *testing.T) {
 	defer srv.Close()
 	previous := ""
 	for i := 0; i < 2; i++ {
-		run := runCompatibility(t, srv.URL, MockID, MockKey)
-		if run == previous || len(updates) != 7 {
-			t.Fatal("expected a distinct run and seven acknowledgments")
+		run := runCompatibility(t, srv.URL, MockID, MockKey, performance)
+		if run == previous || len(updates) != acks {
+			t.Fatal("expected a distinct run and the correct acknowledgment count")
 		}
 		<-updates // legacy
-		legacy, first, repeat, gap, duplicate, stale := <-updates, <-updates, <-updates, <-updates, <-updates, <-updates
+		legacy, first, repeat := <-updates, <-updates, <-updates
 		if i == 0 && (first.latest.instance != run || first.latest.sequence != 1) {
 			t.Fatal("first report did not establish the initial run")
 		}
 		if i == 1 && (first.latest != legacy.latest || first.lastContact != legacy.lastContact || first.runs[0].instance != previous || first.runs[1].instance != run) {
 			t.Fatal("provisional report replaced the displayed legacy snapshot or lost the previous run")
 		}
-		if first != repeat || gap.latest.instance != run || gap.latest.sequence != 3 || gap != duplicate || gap != stale {
-			t.Fatal("gap failed to advance the snapshot or a replay changed state")
+		if performance {
+			sample, duplicate := <-updates, <-updates
+			if sample.latest.instance != run || sample.latest.sequence != 2 || !sample.latest.hasPerformance ||
+				sample.latest.serverFPS != 42 || sample != duplicate {
+				t.Fatal("performance sample or repeat changed unexpectedly")
+			}
+		}
+		next, duplicate, stale := <-updates, <-updates, <-updates
+		if first != repeat || next.latest.instance != run || next.latest.sequence != 3 || next != duplicate || next != stale ||
+			next.latest.hasPerformance || next.latest.serverFPS != 0 {
+			t.Fatal("baseline did not replace the snapshot or a replay changed state")
 		}
 		previous = run
 	}
