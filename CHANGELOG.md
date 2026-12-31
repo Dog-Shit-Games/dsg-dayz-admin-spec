@@ -1,9 +1,15 @@
 # Change log
 
-## 0.2.0-pre.3 (candidate)
+## 0.2.0-pre.4 (candidate)
+
+- Enable optional telemetry through [client configuration](doc/registry.md#client-configuration). Receivers automatically process supported pairs on fresh authenticated reports. Review clients before upgrading. The heartbeat format is unchanged.
+- Report the first 32 distinct eligible mod names in engine order. Enabling inventory may now expose previously excluded private names.
+- Remove the mock's `-performance`, `-inventory` and `-shutdown` flags and corresponding `Mock.Accept*` fields. Start with `go run ./cmd/mock`.
+
+## 0.2.0-pre.3
 
 - Allow HTTP and HTTPS for all three optional features with separate consent per exact origin and registration. Scheme changes require fresh consent. HTTP exposes credentials and reports. Verified HTTPS is recommended on public networks. The wire format is unchanged.
-- Add independently provisioned [approved mod inventory](doc/registry.md#approved-mod-inventory) and a [best-effort mission finish indication](doc/registry.md#mission-finish). Both are off by default. Keep the FPS, baseline and legacy rules, contact expiry, ordering and acknowledgment unchanged.
+- Add independently provisioned [approved mod inventory](doc/registry.md#mod-inventory) and a [best-effort mission finish indication](doc/registry.md#mission-finish). Both are off by default. Keep the FPS, baseline and legacy rules, contact expiry, ordering and acknowledgment unchanged.
 - Migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown` before upgrading. Receivers now validate both pairs even when retention is disabled.
 - Add synthetic fixtures and independent `-inventory` and `-shutdown` mock flags. Keep the external compatibility suite unchanged.
 

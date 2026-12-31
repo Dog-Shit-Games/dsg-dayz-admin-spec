@@ -10,7 +10,7 @@ The operator controls the destination and can switch to an independent implement
 
 The operator can explicitly choose HTTP or HTTPS for baseline reports and all three optional features. TLS support is optional for both reporters and receivers. Never follow redirects or switch schemes automatically.
 
-HTTP exposes the client ID, API key and complete report, including any approved mod names. Anyone on the network path could read or change the traffic and reuse the key. We recommend reserving HTTP for isolated, trusted paths and using verified HTTPS on public or untrusted networks.
+HTTP exposes the client ID, API key and complete report, including reported mod names. Anyone on the network path could read or change the traffic and reuse the key. We recommend reserving HTTP for isolated, trusted paths and using verified HTTPS on public or untrusted networks.
 
 For HTTPS, we recommend verifying the certificate chain and configured hostname. Confirm rejection of untrusted certificates and name mismatches with disposable credentials on the intended installation. If these checks fail or remain unverified, use only disposable test data on that transport. Never disable certificate checks.
 
@@ -27,18 +27,18 @@ Send a complete [current snapshot](../examples/heartbeat.json) on each attempt. 
 | `agent` | Reporting software's `name` and `version`. Both are nonblank strings up to 64 characters. Independent agents use their own names. |
 | `server` | Display `name`, `game_version`, `map` and `max_players`. |
 | `status` | `uptime_seconds`, aggregate `player_count` and configured `heartbeat_interval_seconds`. |
-| `extensions` | Optional map of named JSON objects. Omit it when unused. [Each optional feature](registry.md#independent-permissions) requires separate receiver provisioning and local operator consent. |
+| `extensions` | Optional map of named JSON objects. Omit it when unused. [Each optional feature](registry.md#client-configuration) is enabled locally by the operator. |
 
 Never include player identifiers, remote commands or tenant IDs. Validate all fields even on stale reports. Never depend on optional capabilities or extension contents to interpret the baseline snapshot.
 
-Leave each feature off unless explicitly negotiated for this exact HTTP or HTTPS origin and registration. Pair each advertised capability with its corresponding object. See [server FPS](registry.md#server-performance), [approved mod inventory](registry.md#approved-mod-inventory) and [mission finish](registry.md#mission-finish). Never use an extra request, retry or acknowledgment to discover support.
+Leave each feature off unless the operator enables it in `config.json`. Pair each advertised capability with its corresponding object. See [server FPS](registry.md#server-performance), [mod inventory](registry.md#mod-inventory) and [mission finish](registry.md#mission-finish). Never use an extra request, retry or acknowledgment to discover support.
 
 ## Receive a snapshot
 
 1. Accept `POST /api/v1/heartbeat` at the configured HTTP or HTTPS origin with `Content-Type: application/json`. Decode one UTF-8 JSON object up to 8,192 bytes. Reject duplicate names at every depth, including inside arrays in ignored extensions. Match decoded names with exact case. Use decimal integers without fractions or exponents for defined integer fields.
-2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Enforce [recognized extension schemas and pairing](registry.md#independent-permissions). Discard unknown extension contents without logging or storing them.
+2. Select exactly one complete body shape. Reject hybrids and extra fields outside the extension map. Apply the schema and require `player_count <= max_players`. Reject a structured report with `instance_id == auth.client_id` with HTTP 400 before authentication or any state change. Enforce [recognized extension schemas and pairing](registry.md#client-configuration). Discard unknown extension contents without logging or storing them.
 3. Authenticate the pair and resolve the server and owner from it. Never put secrets in URLs, logs or responses. Disable body logging at the proxy and application. Treat display fields as untrusted text.
-4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Retain the current performance reading only with receiver consent. Clear it on any fresh baseline-only or legacy replacement. Errors and stale reports leave the snapshot unchanged.
+4. Apply [ordering](#order-reports) atomically for that server and credential generation. Store the fresh snapshot, interval and receiver receipt time together. Process supported features directly from the reported capabilities and extensions. Clear omitted current values on each fresh replacement. Errors and stale reports leave the snapshot unchanged.
 5. For every successful acknowledgment return **HTTP 200**, `Content-Type: application/json` and `{}`. This is the only success body. It confirms receipt even when the snapshot did not advance.
 
 DayZDiag 1.30.164484.93 treated HTTP 204 with an empty body as a REST failure. The same test succeeded with the JSON acknowledgment. Keep the response object empty to avoid returning commands or data to the mod.
@@ -94,9 +94,11 @@ The configured interval stays in the range 5â€“3,600 seconds during failure
 
 ## Compatibility
 
-`0.2.0-pre.3` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
+`0.2.0-pre.4` keeps the provisional `/api/v1/heartbeat` route. The [0.1.0-pre.1 body](../examples/legacy/heartbeat.json) remains a complete flat alternative during migration. It contains `auth`, `server_name`, `map`, `game_version`, `mod_version`, `player_count`, `max_players`, `uptime_seconds` and `heartbeat_interval_seconds`. It has no run identifier, sequence or capabilities. Do not synthesize ordering information for it.
 
-Before upgrading, migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown`. Candidate `0.2.0-pre.2` treated these names as unknown. If upgrading from `0.2.0-pre.1`, also check `reports_performance` and `extensions.performance`. Current receivers validate every recognized pair even when collection is disabled. Other unknown names retain their previous behavior. Disable affected features before rolling back.
+Starting with `0.2.0-pre.4`, receivers automatically process supported telemetry, including valid reports from older agents. Review older clients before upgrading the receiver. Disable any unwanted reporting at its source. To migrate the DayZ mod, replace the previous text grants with [local JSON options](registry.md#client-configuration). Existing profiles without those options keep sending baseline status. Inventory now exposes eligible names beyond any previous allowlist. Remove obsolete grants to prevent accidental reuse on rollback.
+
+Before upgrading from earlier candidates, migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown`. Candidate `0.2.0-pre.2` treated these names as unknown. If upgrading from `0.2.0-pre.1`, also check `reports_performance` and `extensions.performance`. Current receivers validate every recognized pair. Other unknown names retain their previous behavior. Disable affected features before rolling back.
 
 1. **Upgrade receivers first.** Keep existing reporters running. Test both fixture families, rejection of mixed shapes and preservation of contact on repeated or lower retained sequences.
 2. **Upgrade reporters after verifying compatibility.** Pin the candidate revision. Send only the new shape. Never retry a rejection by switching formats or changing credentials. Review the [transport recommendations](#transport-safety) and test with disposable data.

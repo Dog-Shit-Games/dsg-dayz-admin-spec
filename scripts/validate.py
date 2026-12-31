@@ -91,6 +91,7 @@ current = json.loads((examples / "heartbeat.json").read_text(encoding="utf-8"))
 for overrides in [
     {"server_name": "legacy"},
     {"capabilities": ["example_future"]},
+    {"capabilities": {"performance": True, "inventory": True, "shutdown": True}},
     {"capabilities": ["reports_status", "reports_status"]},
     {"sequence_number": 0},
     {"extensions": {"Invalid": {}}},

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DSG Admin DayZ heartbeat
-  version: 0.2.0-pre.3
+  version: 0.2.0-pre.4
   description: |
     Candidate for the server-only DayZ mod. The operator chooses an HTTP or HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
@@ -34,11 +34,10 @@ paths:
         without refreshing contact. Legacy repeats refresh contact during migration.
         Confirm a different run with two increasing reports as defined in doc/contract.md.
         Never log request bodies, credentials or unknown extension data.
-        Each recognized extension requires separate operator and receiver opt-in for
-        this registration and exact HTTP or HTTPS origin. A change of scheme, host,
-        port or registration requires new consent. Without consent, omit both
-        the capability and object. A mission finish indication never overrides
-        contact or ordering.
+        The operator enables optional features in the client configuration.
+        Pair each recognized capability with its extension or omit both.
+        Receivers process supported pairs automatically on fresh authenticated
+        reports. A mission finish indication never overrides contact or ordering.
         No response negotiation, player identifiers or commands.
       requestBody:
         required: true
@@ -54,7 +53,7 @@ paths:
                 summary: Synthetic opt-in server FPS reading
                 externalValue: ./examples/performance.json
               inventory:
-                summary: Full approved mod inventory
+                summary: Reported mod inventory
                 externalValue: ./examples/inventory.json
               inventory_reference:
                 summary: Unchanged inventory in the same run
@@ -221,7 +220,7 @@ components:
       type: object
       additionalProperties: false
       required: [server_fps]
-      description: Present exactly when reports_performance is advertised. See doc/registry.md for provisioning and withdrawal.
+      description: Present exactly when reports_performance is advertised. See doc/registry.md for measurement rules.
       properties:
         server_fps:
           type: integer
@@ -232,7 +231,7 @@ components:
       type: object
       additionalProperties: false
       required: [revision]
-      description: Present exactly with reports_inventory. Send a full approved list on change and periodic repair. Omitted mods references an earlier revision of this run.
+      description: Present exactly with reports_inventory. Send a full list on change and periodic repair. Omitted mods references an earlier revision of this run.
       properties:
         revision:
           type: integer
@@ -243,7 +242,7 @@ components:
           type: array
           maxItems: 32
           uniqueItems: true
-          description: Exact approved names in stable allowlist order. An empty list means no matches.
+          description: First 32 distinct eligible mod names in engine order. An empty list means no eligible names.
           items:
             type: string
             minLength: 1

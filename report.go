@@ -29,7 +29,7 @@ type snapshot struct {
 	hasPerformance                      bool
 	inventoryRevision                   int64
 	inventoryConflict                   bool
-	// nil means unknown. An allocated empty list means no approved matches.
+	// nil means unknown. An allocated empty list means no eligible names.
 	mods          *[32]string
 	missionFinish bool
 }
