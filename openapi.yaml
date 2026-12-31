@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DSG Admin DayZ heartbeat
-  version: 0.2.0-pre.1
+  version: 0.2.0-pre.2
   description: |
     Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
@@ -30,6 +30,8 @@ paths:
         without refreshing contact. Legacy repeats refresh contact during migration.
         Confirm a different run with two increasing reports as defined in doc/contract.md.
         Never log request bodies, credentials or unknown extension data.
+        Send performance only with matching operator and receiver opt-in for this
+        registration and origin. Omit the capability and sample together otherwise.
         No response negotiation, player identifiers or commands.
       requestBody:
         required: true
@@ -41,6 +43,9 @@ paths:
               local:
                 summary: Current report with disposable mock credentials
                 externalValue: ./examples/heartbeat.json
+              performance:
+                summary: Synthetic opt-in server FPS reading
+                externalValue: ./examples/performance.json
               legacy:
                 summary: Previous report accepted during migration
                 externalValue: ./examples/legacy/heartbeat.json
@@ -77,6 +82,21 @@ components:
       type: object
       additionalProperties: false
       required: [auth, instance_id, sequence_number, capabilities, agent, server, status]
+      if:
+        properties:
+          capabilities:
+            contains:
+              const: reports_performance
+      then:
+        required: [extensions]
+        properties:
+          extensions:
+            required: [performance]
+      else:
+        properties:
+          extensions:
+            not:
+              required: [performance]
       properties:
         auth:
           $ref: '#/components/schemas/Auth'
@@ -140,9 +160,23 @@ components:
           maxProperties: 16
           propertyNames:
             $ref: '#/components/schemas/RegistryName'
+          properties:
+            performance:
+              $ref: '#/components/schemas/Performance'
           additionalProperties:
             type: object
-          description: No extensions are registered. Validate names and object values, then discard without storage or logging.
+          description: Validate recognized extensions. Discard unknown object values without storage or logging.
+    Performance:
+      type: object
+      additionalProperties: false
+      required: [server_fps]
+      description: Present exactly when reports_performance is advertised. See doc/registry.md for provisioning and withdrawal.
+      properties:
+        server_fps:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Current server frames per second rounded to the nearest integer, half up. Zero is a reading. Omit the pair for unavailable or out-of-range observations.
     LegacyReport:
       type: object
       description: Exact 0.1.0-pre.1 shape accepted during migration. Repeats refresh contact.

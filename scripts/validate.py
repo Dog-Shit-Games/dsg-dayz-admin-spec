@@ -40,6 +40,7 @@ shapes = [
     ("legacy", "legacy/", "LegacyReport", ["heartbeat_interval_seconds"]),
 ]
 expected = {prefix + name for _, prefix, _, _ in shapes for name in fixtures}
+expected.add("performance.json")
 if expected != {p.relative_to(examples).as_posix() for p in examples.rglob("*.json")}:
     raise SystemExit("List each fixture and its expected schema result")
 
@@ -98,3 +99,35 @@ validator.validate({
     "capabilities": ["reports_status", "example_future"],
     "extensions": {"example_future": {"nested": [None, {}]}},
 })
+
+if media["examples"]["performance"]["externalValue"] != "./examples/performance.json":
+    raise SystemExit("Incorrect performance example link")
+raw = (examples / "performance.json").read_bytes()
+sample = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
+                    parse_constant=invalid_constant, parse_float=invalid_constant)
+validator.validate(sample)
+if (len(raw) > 8192 or sample["instance_id"] == sample["auth"]["client_id"]
+        or sample["status"]["player_count"] > sample["server"]["max_players"]
+        or sample["extensions"]["performance"]["server_fps"] != 42):
+    raise SystemExit("Invalid performance fixture")
+for n in [0, 1000]:
+    validator.validate({
+        **sample,
+        "capabilities": ["reports_performance", "reports_status", "example_future"],
+        "extensions": {"performance": {"server_fps": n}, "example_future": {}},
+    })
+for invalid in [
+    {**current, "capabilities": sample["capabilities"]},
+    {**sample, "extensions": {}},
+    {**sample, "capabilities": ["reports_status"]},
+    {**sample, "capabilities": ["reports_performance"]},
+]:
+    if validator.is_valid(invalid):
+        raise SystemExit("Invalid performance capability pairing accepted")
+for payload in [
+    None, {}, [], {"Server_FPS": 1}, {"server_fps": 1, "extra": True},
+    *({"server_fps": value} for value in [-1, 1001, 12.5, True, None, "42"]),
+]:
+    if validator.is_valid({**sample, "extensions": {"performance": payload}}):
+        raise SystemExit("Invalid performance object accepted")
+print("performance.json and opt-in schema constraints validated")
