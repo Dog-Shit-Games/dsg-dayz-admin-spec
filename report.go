@@ -61,7 +61,7 @@ func parseReport(f fields) (snapshot, bool) {
 		performance := extensions.child("performance")
 		if performance != nil {
 			s.serverFPS = performance.integer("server_fps")
-			if len(performance) != 1 || s.serverFPS < 0 || s.serverFPS > 1000 {
+			if len(performance) != 1 || s.serverFPS < 0 || s.serverFPS > 2147483647 {
 				return snapshot{}, false
 			}
 			s.hasPerformance = true

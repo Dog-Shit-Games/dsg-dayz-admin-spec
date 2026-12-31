@@ -138,7 +138,7 @@ def reject(feature, sample, payloads):
 sample = optional_sample("performance", "performance")
 if sample["extensions"]["performance"]["server_fps"] != 42:
     raise SystemExit("Invalid performance fixture")
-for n in [0, 1000]:
+for n in [0, 1000, 1001, 5234, 2147483647]:
     validator.validate({
         **sample,
         "capabilities": ["reports_performance", "reports_status", "example_future"],
@@ -146,7 +146,7 @@ for n in [0, 1000]:
     })
 reject("performance", sample, [
     {"Server_FPS": 1}, {"server_fps": 1, "extra": True},
-    *({"server_fps": value} for value in [-1, 1001, 12.5, True, None, "42"]),
+    *({"server_fps": value} for value in [-1, 2147483648, 12.5, True, None, "42"]),
 ])
 
 full = optional_sample("inventory", "inventory")

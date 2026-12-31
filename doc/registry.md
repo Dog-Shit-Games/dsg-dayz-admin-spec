@@ -10,7 +10,7 @@ Each fresh structured snapshot replaces the entire advertised set. Advertise a f
 
 A receiver processes every supported pair on a fresh authenticated report. A baseline-only implementation can ignore unfamiliar features and return `{}`. No discovery request, response field or secondary connection is defined.
 
-| Name | Direction | Meaning in 0.2.0-pre.4 |
+| Name | Direction | Meaning in 0.2.0-pre.5 |
 | --- | --- | --- |
 | `reports_status` | Reporter to receiver | Required. The reporter sends a complete status snapshot. |
 | `accepts_status` | Reserved | No effect. A receiver always accepts valid baseline reports from enrolled servers. |
@@ -70,8 +70,8 @@ The [complete synthetic report](../examples/performance.json) adds one server-si
 
 ### Measurement and validation
 
-- Take a current server frame-rate reading while building the snapshot. Use server frames per second, never a player's rendering FPS. Round a finite reading within 0–1000 to the nearest whole number, rounding exact halves up. No averaging window is specified. Omit the pair if the source is unavailable, stale, nonfinite, outside that range before rounding or would exceed the request budget. Never clamp, reuse an earlier sample or synthesize a zero.
-- Include `reports_status` as usual. Include `reports_performance` **if and only if** `extensions.performance` is present. Its only member is the required decimal integer `server_fps` from 0 through 1000 inclusive. Reject missing partners, extra members, duplicates, incorrect types, fractions, exponent notation and out-of-range values with HTTP 400, including on stale requests.
+- Take a current server frame-rate reading while building the snapshot. Use server frames per second, never a player's rendering FPS. Round a finite reading within 0–2147483647 to the nearest whole number, rounding exact halves up. No averaging window is specified. Omit the pair if the source is unavailable, stale, nonfinite, outside that range before rounding or would exceed the request budget. Never clamp, reuse an earlier sample or synthesize a zero.
+- Include `reports_status` as usual. Include `reports_performance` **if and only if** `extensions.performance` is present. Its only member is the required decimal integer `server_fps` from 0 through 2147483647 inclusive (non-negative signed 32-bit integer). Reject missing partners, extra members, duplicates, incorrect types, fractions, exponent notation and out-of-range values with HTTP 400, including on stale requests.
 - Only a fresh, authorized snapshot replaces the current measurement. A fresh report without it, including a legacy report, clears it. Replayed, provisional, conflicting and failed reports cannot update or clear it. Once contact expires, mark any last reading stale. A measured zero is distinct from missing data. Absent or stale measurements leave game health unknown. No single FPS value establishes a crash or overall health.
 
 FPS can reveal server load. Disclose this optional field and restrict access to the receiving operator. The performance extension adds no extra requests, player identifiers, inventory, historical series or commands. Keep the same interval, failure handling and nonblocking shutdown. Actual measurement support and overhead require testing on each target runtime.

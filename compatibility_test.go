@@ -138,7 +138,7 @@ func runCompatibility(t *testing.T, origin, id, key string, performance bool) st
 		unadvertised := variant(func(f fields) { f["extensions"] = fields{"performance": fields{"server_fps": 42}} })
 		invalid := variant(func(f fields) {
 			f["capabilities"] = []string{"reports_status", "reports_performance"}
-			f["extensions"] = fields{"performance": fields{"server_fps": 1001}}
+			f["extensions"] = fields{"performance": fields{"server_fps": int64(2147483648)}}
 		})
 		cases = append(cases,
 			testCase{"performance", Path, "application/json", sample, 200},
