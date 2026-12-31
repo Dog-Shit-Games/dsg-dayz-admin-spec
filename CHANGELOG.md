@@ -2,6 +2,7 @@
 
 ## 0.2.0-pre.3 (candidate)
 
+- Allow HTTP and HTTPS for all three optional features with separate consent per exact origin and registration. Scheme changes require fresh consent. HTTP exposes credentials and reports. Verified HTTPS is recommended on public networks. The wire format is unchanged.
 - Add independently provisioned [approved mod inventory](doc/registry.md#approved-mod-inventory) and a [best-effort mission finish indication](doc/registry.md#mission-finish). Both are off by default. Keep the FPS, baseline and legacy rules, contact expiry, ordering and acknowledgment unchanged.
 - Migrate private uses of `reports_inventory`, `reports_shutdown`, `extensions.inventory` and `extensions.shutdown` before upgrading. Receivers now validate both pairs even when retention is disabled.
 - Add synthetic fixtures and independent `-inventory` and `-shutdown` mock flags. Keep the external compatibility suite unchanged.
@@ -24,6 +25,6 @@
 
 - Define HTTPS `POST /api/v1/heartbeat`, eight telemetry fields and JSON credentials.
 - Require HTTP 200 with `Content-Type: application/json` and `{}` on success. DayZDiag 1.30.164484.93 reported an empty 204 as a failure.
-- Document the TLS verification requirement after a direct DayZ test accepted an invalid certificate for the wrong hostname.
+- Document a direct DayZ test that accepted an invalid certificate for the wrong hostname and the original guidance on TLS verification.
 - Send the configured interval with every snapshot so receivers can detect three missed intervals.
 - Supply public examples, a local test receiver and a compatibility suite for independent implementations.

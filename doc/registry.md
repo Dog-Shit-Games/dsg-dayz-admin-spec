@@ -42,7 +42,7 @@ The receiver still validates the complete baseline and the extension envelope. I
 
 ## Independent permissions
 
-Every optional feature starts disabled. The receiver must explicitly provision its corresponding `accepts_` name for the exact HTTPS origin and registration. The operator must separately enable the corresponding `reports_` feature locally for that same pair. A change of origin or registration requires new consent. Use trusted provisioning outside the heartbeat. No acknowledgment, version, other permission or advertised capability conveys consent. Missing or conflicting settings disable only the affected feature.
+Every optional feature starts disabled. The receiver must explicitly provision its corresponding `accepts_` name for the exact HTTP or HTTPS origin and registration. The operator must separately enable the corresponding `reports_` feature locally for that same pair. Changing the scheme, host, port or registration requires new consent. For example, permission for `https://admin.example.com` never authorizes `http://admin.example.com` or vice versa. Review [transport risks](contract.md#transport-safety) before enabling HTTP. Use trusted provisioning outside the heartbeat. No acknowledgment, version, other permission or advertised capability conveys consent. Missing or conflicting settings disable only the affected feature.
 
 Withdraw locally by omitting the pair from the next attempt. A receiver withdrawing permission immediately clears the corresponding data, stops retention and notifies the operator separately. An in-flight request cannot be recalled. Restrict access to the receiving operator. Never log these payloads.
 

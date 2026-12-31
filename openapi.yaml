@@ -3,10 +3,12 @@ info:
   title: DSG Admin DayZ heartbeat
   version: 0.2.0-pre.3
   description: |
-    Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
+    Candidate for the server-only DayZ mod. The operator chooses an HTTP or HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
-    Send credentials in the JSON auth object only. The transport must verify
-    the certificate chain and hostname and refuse redirects. DayZDiag
+    Send credentials in the JSON auth object only. HTTP exposes credentials and
+    reports. TLS is optional for all features. We recommend HTTPS with certificate
+    chain and hostname verification on public or untrusted networks. Refuse
+    redirects and automatic scheme changes on both transports. DayZDiag
     1.30.164484.93 accepted an invalid certificate for another hostname in
     testing. Never send real credentials directly through that runtime.
   license:
@@ -14,7 +16,9 @@ info:
     identifier: MIT
 servers:
   - url: https://admin.example.com
-    description: Replace this placeholder with the operator's HTTPS origin.
+    description: Example HTTPS origin for public or untrusted networks.
+  - url: http://127.0.0.1:8080
+    description: Example HTTP origin for the disposable local mock.
 paths:
   /api/v1/heartbeat:
     post:
@@ -31,8 +35,10 @@ paths:
         Confirm a different run with two increasing reports as defined in doc/contract.md.
         Never log request bodies, credentials or unknown extension data.
         Each recognized extension requires separate operator and receiver opt-in for
-        this registration and HTTPS origin. Omit its capability and object together
-        otherwise. A mission finish indication never overrides contact or ordering.
+        this registration and exact HTTP or HTTPS origin. A change of scheme, host,
+        port or registration requires new consent. Without consent, omit both
+        the capability and object. A mission finish indication never overrides
+        contact or ordering.
         No response negotiation, player identifiers or commands.
       requestBody:
         required: true
