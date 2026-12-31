@@ -70,8 +70,30 @@ func (h *history) record(s snapshot, now time.Time) Outcome {
 			h.runs[i].confirmUntil = time.Time{}
 		}
 	}
+	s.resolveInventory(h.latest)
 	// A legacy request updates the displayed snapshot and contact without
 	// altering the independent ordering and freshness of the current run.
 	h.latest, h.lastContact = s, now
 	return Fresh
+}
+
+// Resolve only against the latest accepted snapshot for this run. A cleared
+// cache can be repaired by a full refresh even after receiver re-enrollment.
+func (s *snapshot) resolveInventory(last snapshot) {
+	if s.inventoryRevision == 0 || s.instance != last.instance || last.inventoryRevision == 0 {
+		return
+	}
+	if s.inventoryRevision > last.sequence {
+		return // New full list or a reference whose full list was missed.
+	}
+	// A different revision cannot claim to have started at or before a report
+	// that still advertised the previous one. Preserve status on conflicts.
+	if s.inventoryRevision != last.inventoryRevision || last.inventoryConflict ||
+		(s.mods != nil && last.mods != nil && *s.mods != *last.mods) {
+		s.inventoryConflict, s.mods = true, nil
+		return
+	}
+	if s.mods == nil {
+		s.mods = last.mods
+	}
 }

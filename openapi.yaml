@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DSG Admin DayZ heartbeat
-  version: 0.2.0-pre.2
+  version: 0.2.0-pre.3
   description: |
     Candidate for the server-only DayZ mod. The operator chooses the HTTPS origin.
     Send one current snapshot per interval. Do not queue missed snapshots.
@@ -30,8 +30,9 @@ paths:
         without refreshing contact. Legacy repeats refresh contact during migration.
         Confirm a different run with two increasing reports as defined in doc/contract.md.
         Never log request bodies, credentials or unknown extension data.
-        Send performance only with matching operator and receiver opt-in for this
-        registration and origin. Omit the capability and sample together otherwise.
+        Each recognized extension requires separate operator and receiver opt-in for
+        this registration and HTTPS origin. Omit its capability and object together
+        otherwise. A mission finish indication never overrides contact or ordering.
         No response negotiation, player identifiers or commands.
       requestBody:
         required: true
@@ -46,6 +47,15 @@ paths:
               performance:
                 summary: Synthetic opt-in server FPS reading
                 externalValue: ./examples/performance.json
+              inventory:
+                summary: Full approved mod inventory
+                externalValue: ./examples/inventory.json
+              inventory_reference:
+                summary: Unchanged inventory in the same run
+                externalValue: ./examples/inventory-reference.json
+              shutdown:
+                summary: Best-effort mission finish indication
+                externalValue: ./examples/shutdown.json
               legacy:
                 summary: Previous report accepted during migration
                 externalValue: ./examples/legacy/heartbeat.json
@@ -82,21 +92,52 @@ components:
       type: object
       additionalProperties: false
       required: [auth, instance_id, sequence_number, capabilities, agent, server, status]
-      if:
-        properties:
-          capabilities:
-            contains:
-              const: reports_performance
-      then:
-        required: [extensions]
-        properties:
-          extensions:
-            required: [performance]
-      else:
-        properties:
-          extensions:
-            not:
-              required: [performance]
+      allOf:
+        - if:
+            properties:
+              capabilities:
+                contains:
+                  const: reports_performance
+          then:
+            required: [extensions]
+            properties:
+              extensions:
+                required: [performance]
+          else:
+            properties:
+              extensions:
+                not:
+                  required: [performance]
+        - if:
+            properties:
+              capabilities:
+                contains:
+                  const: reports_inventory
+          then:
+            required: [extensions]
+            properties:
+              extensions:
+                required: [inventory]
+          else:
+            properties:
+              extensions:
+                not:
+                  required: [inventory]
+        - if:
+            properties:
+              capabilities:
+                contains:
+                  const: reports_shutdown
+          then:
+            required: [extensions]
+            properties:
+              extensions:
+                required: [shutdown]
+          else:
+            properties:
+              extensions:
+                not:
+                  required: [shutdown]
       properties:
         auth:
           $ref: '#/components/schemas/Auth'
@@ -163,6 +204,10 @@ components:
           properties:
             performance:
               $ref: '#/components/schemas/Performance'
+            inventory:
+              $ref: '#/components/schemas/Inventory'
+            shutdown:
+              $ref: '#/components/schemas/Shutdown'
           additionalProperties:
             type: object
           description: Validate recognized extensions. Discard unknown object values without storage or logging.
@@ -177,6 +222,38 @@ components:
           minimum: 0
           maximum: 1000
           description: Current server frames per second rounded to the nearest integer, half up. Zero is a reading. Omit the pair for unavailable or out-of-range observations.
+    Inventory:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      description: Present exactly with reports_inventory. Send a full approved list on change and periodic repair. Omitted mods references an earlier revision of this run.
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Sequence of the latest change. Must be at most sequence_number and strictly smaller when mods is absent.
+        mods:
+          type: array
+          maxItems: 32
+          uniqueItems: true
+          description: Exact approved names in stable allowlist order. An empty list means no matches.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: '^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$'
+            not:
+              pattern: '[^A-Za-z0-9 ._-]| $'
+    Shutdown:
+      type: object
+      additionalProperties: false
+      required: [mission_finish]
+      description: Present exactly with reports_shutdown on a best-effort final snapshot. Contact expiry is unchanged.
+      properties:
+        mission_finish:
+          type: boolean
+          const: true
     LegacyReport:
       type: object
       description: Exact 0.1.0-pre.1 shape accepted during migration. Repeats refresh contact.

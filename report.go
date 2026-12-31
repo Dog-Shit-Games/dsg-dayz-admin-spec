@@ -15,6 +15,7 @@ var (
 	keyPattern      = regexp.MustCompile("^[!-~]{1,256}$")
 	instancePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 	registryPattern = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+	modNamePattern  = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$")
 )
 
 // A snapshot omits credentials, arbitrary extension values and unknown capabilities.
@@ -26,6 +27,11 @@ type snapshot struct {
 	capacity, players, uptime, interval int64
 	serverFPS                           int64
 	hasPerformance                      bool
+	inventoryRevision                   int64
+	inventoryConflict                   bool
+	// nil means unknown. An allocated empty list means no approved matches.
+	mods          *[32]string
+	missionFinish bool
 }
 
 func parseReport(f fields) (snapshot, bool) {
@@ -51,7 +57,8 @@ func parseReport(f fields) (snapshot, bool) {
 				}
 			}
 		}
-		performance := f.child("extensions").child("performance")
+		extensions := f.child("extensions")
+		performance := extensions.child("performance")
 		if performance != nil {
 			s.serverFPS = performance.integer("server_fps")
 			if len(performance) != 1 || s.serverFPS < 0 || s.serverFPS > 1000 {
@@ -61,8 +68,17 @@ func parseReport(f fields) (snapshot, bool) {
 		}
 		s.instance, s.sequence = f.text("instance_id"), f.integer("sequence_number")
 		if len(f) != expected || !instancePattern.MatchString(s.instance) || s.instance == f.child("auth").text("client_id") ||
-			s.sequence < 1 || s.sequence > 2147483647 || !validCapabilities(f["capabilities"], s.hasPerformance) {
+			s.sequence < 1 || s.sequence > 2147483647 || !validCapabilities(f["capabilities"], extensions) {
 			return snapshot{}, false
+		}
+		if inventory := extensions.child("inventory"); inventory != nil && !s.parseInventory(inventory) {
+			return snapshot{}, false
+		}
+		if shutdown := extensions.child("shutdown"); shutdown != nil {
+			if len(shutdown) != 1 || shutdown["mission_finish"] != true {
+				return snapshot{}, false
+			}
+			s.missionFinish = true
 		}
 		agent := f.child("agent")
 		if len(agent) != 2 || !agent.label("name", 64) || !agent.label("version", 64) {
@@ -91,7 +107,33 @@ func parseReport(f fields) (snapshot, bool) {
 	return s, true
 }
 
-func validCapabilities(raw any, hasPerformance bool) bool {
+func (s *snapshot) parseInventory(inventory fields) bool {
+	s.inventoryRevision = inventory.integer("revision")
+	if s.inventoryRevision < 1 || s.inventoryRevision > s.sequence {
+		return false
+	}
+	raw, full := inventory["mods"]
+	if !full {
+		return len(inventory) == 1 && s.inventoryRevision < s.sequence
+	}
+	names, ok := raw.([]any)
+	if !ok || len(inventory) != 2 || len(names) > 32 {
+		return false
+	}
+	s.mods = new([32]string)
+	seen := make(map[string]bool, len(names))
+	for i, item := range names {
+		name, ok := item.(string)
+		if !ok || seen[name] || !modNamePattern.MatchString(name) || strings.HasSuffix(name, " ") {
+			return false
+		}
+		seen[name] = true
+		s.mods[i] = name
+	}
+	return true
+}
+
+func validCapabilities(raw any, extensions fields) bool {
 	list, ok := raw.([]any)
 	if !ok || len(list) < 1 || len(list) > 32 {
 		return false
@@ -104,7 +146,12 @@ func validCapabilities(raw any, hasPerformance bool) bool {
 		}
 		seen[name] = true
 	}
-	return seen["reports_status"] && seen["reports_performance"] == hasPerformance
+	for _, feature := range []string{"performance", "inventory", "shutdown"} {
+		if seen["reports_"+feature] != (extensions.child(feature) != nil) {
+			return false
+		}
+	}
+	return seen["reports_status"]
 }
 
 type fields map[string]any

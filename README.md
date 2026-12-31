@@ -2,7 +2,7 @@
 
 Build a backend for the [DayZ server mod](https://github.com/Dog-Shit-Games/dsg-dayz-admin-client) using the [OpenAPI contract](openapi.yaml) and [example requests](examples/). No DSG account or private package is required.
 
-**Pre-Alpha candidate `0.2.0-pre.2`.** The [optional server FPS sample](doc/registry.md#server-performance) requires agreement during provisioning. Baseline receivers stay compatible and every success still returns `200 {}`. The [migration guide](doc/contract.md#compatibility) covers both request shapes. The [sample](examples/performance.json) is synthetic. Actual measurements require testing on the target runtime.
+**Pre-Alpha candidate `0.2.0-pre.3`.** [Server FPS, approved mod inventory and a mission finish indication](doc/registry.md) each require independent opt-in during provisioning. Baseline receivers stay compatible and every success still returns `200 {}`. The [migration guide](doc/contract.md#compatibility) covers both request shapes. Examples are synthetic. Validate measurements and delivery on the target runtime.
 
 Use disposable credentials for direct DayZ tests. DayZDiag 1.30.164484.93 accepted an invalid certificate for the wrong hostname. Real credentials require a [transport that verifies TLS](doc/contract.md#transport-safety).
 

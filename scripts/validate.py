@@ -40,7 +40,7 @@ shapes = [
     ("legacy", "legacy/", "LegacyReport", ["heartbeat_interval_seconds"]),
 ]
 expected = {prefix + name for _, prefix, _, _ in shapes for name in fixtures}
-expected.add("performance.json")
+expected.update({"performance.json", "inventory.json", "inventory-reference.json", "shutdown.json"})
 if expected != {p.relative_to(examples).as_posix() for p in examples.rglob("*.json")}:
     raise SystemExit("List each fixture and its expected schema result")
 
@@ -100,15 +100,38 @@ validator.validate({
     "extensions": {"example_future": {"nested": [None, {}]}},
 })
 
-if media["examples"]["performance"]["externalValue"] != "./examples/performance.json":
-    raise SystemExit("Incorrect performance example link")
-raw = (examples / "performance.json").read_bytes()
-sample = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
-                    parse_constant=invalid_constant, parse_float=invalid_constant)
-validator.validate(sample)
-if (len(raw) > 8192 or sample["instance_id"] == sample["auth"]["client_id"]
-        or sample["status"]["player_count"] > sample["server"]["max_players"]
-        or sample["extensions"]["performance"]["server_fps"] != 42):
+def optional_sample(name, feature):
+    link = name.replace("-", "_")
+    if media["examples"][link]["externalValue"] != f"./examples/{name}.json":
+        raise SystemExit(f"Incorrect {name} example link")
+    raw = (examples / f"{name}.json").read_bytes()
+    sample = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
+                        parse_constant=invalid_constant, parse_float=invalid_constant)
+    validator.validate(sample)
+    if (len(raw) > 8192 or sample["instance_id"] == sample["auth"]["client_id"]
+            or sample["status"]["player_count"] > sample["server"]["max_players"]
+            or set(sample["extensions"]) != {feature}):
+        raise SystemExit(f"Invalid {name} fixture")
+    for invalid in [
+        {**current, "capabilities": sample["capabilities"]},
+        {**sample, "extensions": {}},
+        {**sample, "capabilities": ["reports_status"]},
+        {**sample, "capabilities": ["reports_" + feature]},
+    ]:
+        if validator.is_valid(invalid):
+            raise SystemExit(f"Invalid {name} capability pairing accepted")
+    print(f"{name}.json and capability pairing validated")
+    return sample
+
+
+def reject(feature, sample, payloads):
+    for payload in [None, {}, [], *payloads]:
+        if validator.is_valid({**sample, "extensions": {feature: payload}}):
+            raise SystemExit(f"Invalid {feature} object accepted")
+
+
+sample = optional_sample("performance", "performance")
+if sample["extensions"]["performance"]["server_fps"] != 42:
     raise SystemExit("Invalid performance fixture")
 for n in [0, 1000]:
     validator.validate({
@@ -116,18 +139,36 @@ for n in [0, 1000]:
         "capabilities": ["reports_performance", "reports_status", "example_future"],
         "extensions": {"performance": {"server_fps": n}, "example_future": {}},
     })
-for invalid in [
-    {**current, "capabilities": sample["capabilities"]},
-    {**sample, "extensions": {}},
-    {**sample, "capabilities": ["reports_status"]},
-    {**sample, "capabilities": ["reports_performance"]},
-]:
-    if validator.is_valid(invalid):
-        raise SystemExit("Invalid performance capability pairing accepted")
-for payload in [
-    None, {}, [], {"Server_FPS": 1}, {"server_fps": 1, "extra": True},
+reject("performance", sample, [
+    {"Server_FPS": 1}, {"server_fps": 1, "extra": True},
     *({"server_fps": value} for value in [-1, 1001, 12.5, True, None, "42"]),
-]:
-    if validator.is_valid({**sample, "extensions": {"performance": payload}}):
-        raise SystemExit("Invalid performance object accepted")
-print("performance.json and opt-in schema constraints validated")
+])
+
+full = optional_sample("inventory", "inventory")
+ref = optional_sample("inventory-reference", "inventory")
+shutdown = optional_sample("shutdown", "shutdown")
+revision = full["extensions"]["inventory"]["revision"]
+if (revision != full["sequence_number"] or not full["extensions"]["inventory"].get("mods")
+        or ref["extensions"]["inventory"] != {"revision": revision}
+        or ref["instance_id"] != full["instance_id"] or revision >= ref["sequence_number"]):
+    raise SystemExit("Inventory fixtures must share a revision and run")
+reject("inventory", full, [
+    {"mods": []}, {"revision": 1, "extra": True},
+    *({"revision": v} for v in [0, 2147483648, 1.5, "1", True, None]),
+    *({"revision": 1, "mods": v} for v in [
+        None, {}, "one", [None], [1], [""], ["x", "x"], ["x" * 65], ["x "], [" x"],
+        ["x\n"], ["x/y"], ["x:y"], ["é"], ["_x"], [str(i) for i in range(33)],
+    ]),
+])
+reject("shutdown", shutdown, [
+    {"mission_finish": True, "extra": 1},
+    *({"mission_finish": v} for v in [False, None, 1, "true", []]),
+])
+for names in [[], ["x" * 64], [str(i) for i in range(32)]]:
+    validator.validate({
+        **shutdown,
+        "capabilities": ["reports_status", "reports_performance", "reports_inventory", "reports_shutdown"],
+        "extensions": {**sample["extensions"], **shutdown["extensions"],
+                       "inventory": {"revision": 1, "mods": names}},
+    })
+print("Optional extension constraints validated")
